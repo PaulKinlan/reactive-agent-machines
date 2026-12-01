@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>reactive-agent-machines | Statecharts, Blackboards &amp; Worker Actors</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <nav aria-label="Primary">
+        <ul class="nav-list">
+          <li><a href="https://aifoc.us/projects/">aifoc.us / projects</a></li>
+          <li><a href="https://aifoc.us/agent-do-my-agent-loop/">Essay: agent-do loop</a></li>
+          <li><a href="https://github.com/PaulKinlan/reactive-agent-machines">GitHub: reactive-agent-machines</a></li>
+          <li><a href="https://github.com/PaulKinlan/reactive-agent">Baseline: @paulkinlan/reactive-agent</a></li>
+        </ul>
+      </nav>
+      <span class="topbar-tag">CSP: worker-src 'self' &middot; MessageChannel Actors</span>
+    </div>
+  </header>
+
+  <main id="main-content" tabindex="-1" class="page-shell">
+    <section class="hero">
+      <h1>reactive-agent-machines</h1>
+      <p class="hero-lead">
+        Empirical comparison of why cyclic <code>effect()</code> signal graphs with out-of-band <code>##STOP##</code> sentinels collapse under bidirectional <code>Agent &lt;-&gt; Human</code> loops, contrasted against explicit Statecharts with read-only UI signals and Tuple-Space Blackboards on a supervised Dedicated Web Worker actor pool.
+      </p>
+    </section>
+
+    <section class="why-callout" aria-label="Why this lab exists and what it is useful for">
+      <div class="why-callout-item">
+        <h2>Why this exists</h2>
+        <p>
+          <code>@paulkinlan/reactive-agent</code> wired agents together through reactive signals and <code>effect()</code> callbacks. When an interviewer, human responder, and fact-checker form a cycle, signal writebacks re-trigger upstream effects, leak inner subscriptions, and bypass <code>##STOP##</code> substring checks.
+        </p>
+      </div>
+      <div class="why-callout-item">
+        <h2>What it is good for</h2>
+        <p>
+          Evaluating deterministic alternatives side-by-side: guarded statechart transition reducers with frozen read-only UI projections, monotonic blackboard predicates with revision dedupe, and supervised Dedicated Web Worker actors over <code>MessageChannel</code>.
+        </p>
+      </div>
+      <div class="why-callout-item">
+        <h2>What to try first</h2>
+        <p>
+          Run the 3-turn comparison in <strong>Simple Tests</strong>, click <strong>Test Illegal Transition Guard</strong> to inject a premature publish mid-interview, then open <strong>Complex App Stress Test</strong> to drop claim confidence below <code>0.60</code> and inject a Worker actor crash.
+        </p>
+      </div>
+    </section>
+
+    <section class="section-block" aria-labelledby="concept-heading">
+      <h2 id="concept-heading" class="visually-hidden">Problem, Goal, and Mechanism</h2>
+      <div class="concept-grid">
+        <article class="concept-card">
+          <h3>1. The Problem</h3>
+          <p>
+            In a cyclic signal graph, an <code>effect()</code> cannot reject out-of-phase writes or separate control transitions from derived views. Inner watchers created inside callbacks accumulate as leaked subscriptions while <code>##STOP##</code> tokens are stripped or ignored by downstream agents.
+          </p>
+        </article>
+        <article class="concept-card">
+          <h3>2. The Goal</h3>
+          <p>
+            Decouple control progression from UI rendering and multi-agent execution: enforce explicit <code>(state, event, ctx)</code> transition guards, converge shared data through monotonic tuple predicates, and isolate agent execution faults inside Dedicated Web Workers.
+          </p>
+        </article>
+        <article class="concept-card">
+          <h3>3. How It Works</h3>
+          <p>
+            Both tabs run shared pure ESM machines (<code>/lib/machines.js</code>). Statecharts block invalid transitions and replay identically from event logs; blackboards dedupe by <code>(ruleId, tupleId, revision)</code> to fixed point; the supervisor restarts crashed workers over fresh <code>MessageChannel</code> ports.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section-block" aria-labelledby="arch-heading">
+      <h2 id="arch-heading">Runtime Boundary Architecture</h2>
+      <figure class="arch-figure">
+        <svg class="arch-svg" viewBox="0 0 920 315" role="img" aria-labelledby="arch-svg-title arch-svg-desc">
+          <title id="arch-svg-title">Comparison of Cyclic Effect Ping-Pong, Explicit Statechart Reducer, and Supervised Blackboard Worker Pool</title>
+          <desc id="arch-svg-desc">Three horizontal runtime pipelines showing cyclic effect overload hitting the 8-tick safety guard, deterministic statechart transitions feeding frozen read-only UI signals, and a tuple-space blackboard dispatching tasks to a MessageChannel Web Worker actor supervisor.</desc>
+          <defs>
+            <marker id="arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#57534e" />
+            </marker>
+            <marker id="arrow-danger" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#991b1b" />
+            </marker>
+          </defs>
+
+          <!-- Track 1: Cyclic effect() -->
+          <text x="16" y="26" class="svg-label">1. Cyclic effect() Graph (@paulkinlan/reactive-agent pattern)</text>
+          <rect x="16" y="38" width="165" height="46" rx="3" class="svg-box-danger" />
+          <text x="28" y="57" class="svg-label">Interviewer.effect</text>
+          <text x="28" y="73" class="svg-sub">reads topic, factChecker</text>
+
+          <rect x="236" y="38" width="165" height="46" rx="3" class="svg-box-danger" />
+          <text x="248" y="57" class="svg-label">Human.effect</text>
+          <text x="248" y="73" class="svg-sub">leaks watcher + ##STOP##</text>
+
+          <rect x="456" y="38" width="185" height="46" rx="3" class="svg-box-danger" />
+          <text x="468" y="57" class="svg-label">FactChecker.effect</text>
+          <text x="468" y="73" class="svg-sub">mutates upstream signal</text>
+
+          <rect x="698" y="38" width="206" height="46" rx="3" class="svg-box-neutral" />
+          <text x="710" y="57" class="svg-label">Safety Guard Abort</text>
+          <text x="710" y="73" class="svg-sub">ticks == 8 (guard_cap)</text>
+
+          <path d="M 181 61 L 234 61" class="svg-edge-danger" marker-end="url(#arrow-danger)" />
+          <path d="M 401 61 L 454 61" class="svg-edge-danger" marker-end="url(#arrow-danger)" />
+          <path d="M 641 61 L 696 61" class="svg-edge-danger" marker-end="url(#arrow-danger)" />
+          <path d="M 548 84 L 548 96 L 98 96 L 98 86" class="svg-edge-danger" marker-end="url(#arrow-danger)" />
+
+          <!-- Track 2: Statechart + UI Signals -->
+          <text x="16" y="132" class="svg-label">2. Explicit Statechart Reducer + Read-Only Derived UI Signals</text>
+          <rect x="16" y="144" width="205" height="48" rx="3" class="svg-box-accent" />
+          <text x="28" y="164" class="svg-label">transition(state, event, ctx)</text>
+          <text x="28" y="180" class="svg-sub">idle -&gt; ... -&gt; revising -&gt; done</text>
+
+          <rect x="274" y="144" width="185" height="48" rx="3" class="svg-box-neutral" />
+          <text x="286" y="164" class="svg-label">Guard &amp; Event Log</text>
+          <text x="286" y="180" class="svg-sub">blocks illegal; replayable</text>
+
+          <rect x="512" y="144" width="185" height="48" rx="3" class="svg-box-accent" />
+          <text x="524" y="164" class="svg-label">deriveUiSignals()</text>
+          <text x="524" y="180" class="svg-sub">Object.freeze() projection</text>
+
+          <rect x="748" y="144" width="156" height="48" rx="3" class="svg-box-neutral" />
+          <text x="760" y="164" class="svg-label">DOM View (1-way)</text>
+          <text x="760" y="180" class="svg-sub">zero signal writeback</text>
+
+          <path d="M 221 168 L 272 168" class="svg-edge" marker-end="url(#arrow-muted)" />
+          <path d="M 459 168 L 510 168" class="svg-edge" marker-end="url(#arrow-muted)" />
+          <path d="M 697 168 L 746 168" class="svg-edge" marker-end="url(#arrow-muted)" />
+
+          <!-- Track 3: Blackboard + Worker Actor Pool -->
+          <text x="16" y="226" class="svg-label">3. Tuple-Space Blackboard + Supervised Web Worker Actor Pool</text>
+          <rect x="16" y="238" width="205" height="52" rx="3" class="svg-box-teal" />
+          <text x="28" y="259" class="svg-label">Blackboard Tuple Space</text>
+          <text x="28" y="275" class="svg-sub">claim / escalation / draft</text>
+
+          <rect x="274" y="238" width="200" height="52" rx="3" class="svg-box-teal" />
+          <text x="286" y="259" class="svg-label">Pattern Predicates</text>
+          <text x="286" y="275" class="svg-sub">dedupe (rule, id, rev)</text>
+
+          <rect x="526" y="238" width="180" height="52" rx="3" class="svg-box-neutral" />
+          <text x="538" y="259" class="svg-label">Actor Supervisor</text>
+          <text x="538" y="275" class="svg-sub">queue + crash restart</text>
+
+          <rect x="752" y="238" width="152" height="52" rx="3" class="svg-box-teal" />
+          <text x="764" y="259" class="svg-label">Web Workers (x2)</text>
+          <text x="764" y="275" class="svg-sub">MessageChannel ports</text>
+
+          <path d="M 221 264 L 272 264" class="svg-edge" marker-end="url(#arrow-muted)" />
+          <path d="M 474 264 L 524 264" class="svg-edge" marker-end="url(#arrow-muted)" />
+          <path d="M 706 264 L 750 264" class="svg-edge" marker-end="url(#arrow-muted)" />
+        </svg>
+        <figcaption>
+          Figure 1: Data and control flow boundaries across cyclic signal graphs (top), guarded statecharts with one-way UI projections (middle), and fixed-point blackboards backed by supervised Dedicated Web Worker actors (bottom).
+        </figcaption>
+      </figure>
+    </section>
+
+    <section class="try-bar" aria-labelledby="try-heading">
+      <div class="try-bar-header">
+        <h2 id="try-heading">3 Things To Try</h2>
+        <span class="badge" id="active-gear-badge">Gear 1: Simple Tests</span>
+      </div>
+      <div class="button-row">
+        <button type="button" class="btn-primary" id="try-1-btn">1. Run 3-Turn Comparison Loop</button>
+        <button type="button" id="try-2-btn">2. Test Illegal Transition Guard</button>
+        <button type="button" class="btn-teal" id="try-3-btn">3. Stress Blackboard &amp; Crash Worker Actor</button>
+      </div>
+    </section>
+
+    <section class="transport-strip" aria-label="Model execution transport">
+      <div>
+        <strong>Step Stream Transport:</strong>
+        <span id="builtin-ai-status" class="badge">Detecting LanguageModel API...</span>
+      </div>
+      <div class="transport-controls">
+        <label class="checkbox-label" for="use-builtin-ai">
+          <input type="checkbox" id="use-builtin-ai">
+          Prefer Chrome Built-in AI (<code>LanguageModel</code>)
+        </label>
+        <button type="button" id="run-ndjson-btn">Stream /api/agent-step</button>
+        <button type="button" id="abort-ndjson-btn" disabled>Cancel Stream</button>
+        <button type="button" popovertarget="model-help-popover">Runtime Contract Notes</button>
+      </div>
+      <div id="model-help-popover" popover="auto" class="popover-card">
+        <p><strong>Built-in AI Detection:</strong> Checks <code>"LanguageModel" in globalThis</code>. When unavailable or disabled, step generation routes to Worker <code>POST /api/agent-step</code> returning an abortable <code>application/x-ndjson</code> stream.</p>
+        <p><strong>CSP Enforcement:</strong> Root document ships <code>worker-src 'self'</code> and <code>script-src 'self'</code> with zero inline scripts or styles, permitting Dedicated Workers at <code>/worker-actor.js</code>.</p>
+      </div>
+    </section>
+
+    <div id="sr-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+    <section aria-labelledby="workbench-heading">
+      <h2 id="workbench-heading" class="visually-hidden">Interactive Verification Workbench</h2>
+      <div role="tablist" aria-label="Interactive lab gears" class="tab-bar">
+        <button type="button" role="tab" class="tab-btn" id="tab-simple" aria-selected="true" aria-controls="panel-simple">
+          Simple Tests
+        </button>
+        <button type="button" role="tab" class="tab-btn" id="tab-complex" aria-selected="false" aria-controls="panel-complex" tabindex="-1">
+          Complex App Stress Test
+        </button>
+      </div>
+
+      <!-- TAB 1: SIMPLE TESTS -->
+      <section role="tabpanel" id="panel-simple" aria-labelledby="tab-simple" class="tab-panel">
+        <div class="panel-box">
+          <div class="panel-header">
+            <h3>3-Turn Interviewer &lt;-&gt; Human &lt;-&gt; Fact-Checker Comparison</h3>
+            <div class="button-row">
+              <button type="button" class="btn-primary" id="simple-run-btn">Run 3-Turn Loop (All 3 Engines)</button>
+              <button type="button" id="simple-guard-btn">Test Illegal Transition Guard</button>
+              <button type="button" id="simple-sentinel-btn">Toggle ##STOP## Sentinel: ON</button>
+              <button type="button" id="simple-reset-btn">Reset Simple Tests</button>
+            </div>
+          </div>
+
+          <div id="simple-guard-banner" class="status-banner">
+            Click <strong>Run 3-Turn Loop</strong> to execute identical workload across all three engines, or click <strong>Test Illegal Transition Guard</strong> to inject an out-of-phase <code>FINALIZE_DRAFT</code> mid-interview.
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <caption>Live Execution Counters Across Computational Models</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Engine</th>
+                  <th scope="col">Ticks</th>
+                  <th scope="col">Spurious Runs</th>
+                  <th scope="col">Leaked Subs</th>
+                  <th scope="col">Illegal Transitions Blocked</th>
+                  <th scope="col">Rule Firings</th>
+                  <th scope="col">Termination</th>
+                </tr>
+              </thead>
+              <tbody id="simple-metrics-tbody">
+                <tr>
+                  <th scope="row">Cyclic <code>effect()</code></th>
+                  <td class="mono-cell" id="m-cyclic-ticks">0</td>
+                  <td class="mono-cell" id="m-cyclic-spurious">0</td>
+                  <td class="mono-cell" id="m-cyclic-leaked">0</td>
+                  <td class="mono-cell" id="m-cyclic-blocked">0</td>
+                  <td class="mono-cell" id="m-cyclic-rules">0</td>
+                  <td class="mono-cell" id="m-cyclic-term">idle</td>
+                </tr>
+                <tr>
+                  <th scope="row">Statechart + Signals</th>
+                  <td class="mono-cell" id="m-sc-ticks">0</td>
+                  <td class="mono-cell" id="m-sc-spurious">0</td>
+                  <td class="mono-cell" id="m-sc-leaked">0</td>
+                  <td class="mono-cell" id="m-sc-blocked">0</td>
+                  <td class="mono-cell" id="m-sc-rules">0</td>
+                  <td class="mono-cell" id="m-sc-term">idle</td>
+                </tr>
+                <tr>
+                  <th scope="row">Blackboard Pattern Rules</th>
+                  <td class="mono-cell" id="m-bb-ticks">0</td>
+                  <td class="mono-cell" id="m-bb-spurious">0</td>
+                  <td class="mono-cell" id="m-bb-leaked">0</td>
+                  <td class="mono-cell" id="m-bb-blocked">0</td>
+                  <td class="mono-cell" id="m-bb-rules">0</td>
+                  <td class="mono-cell" id="m-bb-term">idle</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="trace-grid">
+            <article class="trace-card">
+              <div class="trace-card-head">
+                <h3>Cyclic <code>effect()</code></h3>
+                <span class="badge badge-danger" id="badge-cyclic">idle</span>
+              </div>
+              <pre tabindex="0" class="code-view"><code id="trace-cyclic">Awaiting run...</code></pre>
+            </article>
+
+            <article class="trace-card">
+              <div class="trace-card-head">
+                <h3>Statechart + Signals</h3>
+                <span class="badge badge-ok" id="badge-sc">idle</span>
+              </div>
+              <pre tabindex="0" class="code-view"><code id="trace-sc">Awaiting run...</code></pre>
+            </article>
+
+            <article class="trace-card">
+              <div class="trace-card-head">
+                <h3>Blackboard Pattern Rules</h3>
+                <span class="badge badge-ok" id="badge-bb">idle</span>
+              </div>
+              <pre tabindex="0" class="code-view"><code id="trace-bb">Awaiting run...</code></pre>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: COMPLEX APP STRESS TEST -->
+      <section role="tabpanel" id="panel-complex" aria-labelledby="tab-complex" class="tab-panel" hidden>
+        <div class="stress-grid">
+          <!-- Sub-panel A: Live Interactive SVG Statechart -->
+          <section class="panel-box" aria-labelledby="sc-desk-heading">
+            <div class="panel-header">
+              <h3 id="sc-desk-heading">Multi-Agent Editorial Desk: Statechart + Read-Only Signals</h3>
+              <span class="badge" id="sc-active-badge">idle</span>
+            </div>
+
+            <svg class="sc-svg" viewBox="0 0 640 165" role="img" aria-labelledby="sc-svg-title sc-svg-desc">
+              <title id="sc-svg-title">Editorial Desk Finite Statechart</title>
+              <desc id="sc-svg-desc">Six discrete states: idle, interviewing, awaiting_human, fact_checking, revising, and done with guarded forward and clarification transitions.</desc>
+              <defs>
+                <marker id="sc-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#57534e" />
+                </marker>
+              </defs>
+
+              <path d="M 94 52 L 122 52" class="svg-edge" marker-end="url(#sc-arrow)" />
+              <path d="M 224 52 L 250 52" class="svg-edge" marker-end="url(#sc-arrow)" />
+              <path d="M 374 52 L 400 52" class="svg-edge" marker-end="url(#sc-arrow)" />
+              <path d="M 518 52 L 542 52" class="svg-edge" marker-end="url(#sc-arrow)" />
+              <path d="M 584 74 L 584 102" class="svg-edge" marker-end="url(#sc-arrow)" />
+              <path d="M 458 74 L 458 118 L 312 118 L 312 76" class="svg-edge" marker-end="url(#sc-arrow)" />
+
+              <g class="sc-node is-active" data-state-node="idle">
+                <rect x="12" y="32" width="82" height="40" rx="4" />
+                <text x="53" y="56" text-anchor="middle">idle</text>
+              </g>
+              <g class="sc-node" data-state-node="interviewing">
+                <rect x="124" y="32" width="100" height="40" rx="4" />
+                <text x="174" y="56" text-anchor="middle">interviewing</text>
+              </g>
+              <g class="sc-node" data-state-node="awaiting_human">
+                <rect x="252" y="32" width="122" height="40" rx="4" />
+                <text x="313" y="56" text-anchor="middle">awaiting_human</text>
+              </g>
+              <g class="sc-node" data-state-node="fact_checking">
+                <rect x="402" y="32" width="116" height="40" rx="4" />
+                <text x="460" y="56" text-anchor="middle">fact_checking</text>
+              </g>
+              <g class="sc-node" data-state-node="revising">
+                <rect x="544" y="32" width="84" height="40" rx="4" />
+                <text x="586" y="56" text-anchor="middle">revising</text>
+              </g>
+              <g class="sc-node is-terminal" data-state-node="done">
+                <rect x="544" y="104" width="84" height="40" rx="4" />
+                <text x="586" y="128" text-anchor="middle">done</text>
+              </g>
+              <text x="385" y="135" class="svg-sub">NEEDS_CLARIFICATION</text>
+            </svg>
+
+            <div class="field-row">
+              <div class="field-group">
+                <label for="sc-human-input">Human Response Payload (used by <code>SUBMIT_HUMAN_ANSWER</code>)</label>
+                <input id="sc-human-input" type="text" value="Workers isolate actors over MessageChannel with explicit restart queues.">
+              </div>
+            </div>
+
+            <div id="sc-transition-buttons" class="button-row" aria-label="Statechart event dispatchers"></div>
+
+            <div id="sc-feedback-banner" class="status-banner">
+              Select a valid transition event or click a dashed illegal event button to verify guard enforcement.
+            </div>
+
+            <dl class="signal-readout" aria-label="Frozen read-only UI signal projection">
+              <div class="signal-kv">
+                <dt>activeState</dt>
+                <dd id="sig-active-state">idle</dd>
+              </div>
+              <div class="signal-kv">
+                <dt>turnCount / claims</dt>
+                <dd id="sig-counts">0 / 0</dd>
+              </div>
+              <div class="signal-kv">
+                <dt>illegalBlocked</dt>
+                <dd id="sig-blocked">0</dd>
+              </div>
+              <div class="signal-kv">
+                <dt>canSubmitHuman</dt>
+                <dd id="sig-can-human">false</dd>
+              </div>
+              <div class="signal-kv">
+                <dt>canPublish</dt>
+                <dd id="sig-can-publish">false</dd>
+              </div>
+              <div class="signal-kv">
+                <dt>unresolvedCount</dt>
+                <dd id="sig-unresolved">0</dd>
+              </div>
+            </dl>
+          </section>
+
+          <!-- Sub-panel B: Live Shared Blackboard Fact Table -->
+          <section class="panel-box" aria-labelledby="bb-desk-heading">
+            <div class="panel-header">
+              <h3 id="bb-desk-heading">Shared Tuple-Space Blackboard</h3>
+              <span class="badge" id="bb-status-badge">converged</span>
+            </div>
+
+            <div class="button-row">
+              <button type="button" class="btn-teal" id="bb-inject-btn">Inject Claim</button>
+              <button type="button" id="bb-dispute-btn">Dispute Claim</button>
+              <button type="button" class="btn-danger" id="bb-drop-conf-btn">Drop Confidence &lt; 0.6</button>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <caption>Active Blackboard Tuples (Monotonic Predicates + Revision Dedupe)</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">ID</th>
+                    <th scope="col">Kind</th>
+                    <th scope="col">Rev</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Conf</th>
+                    <th scope="col">Detail</th>
+                  </tr>
+                </thead>
+                <tbody id="bb-tuples-tbody"></tbody>
+              </table>
+            </div>
+
+            <div id="escalation-box" class="escalation-box" hidden>
+              <form id="escalation-form">
+                <div class="field-group">
+                  <label for="escalation-note">Pending Human Escalation (<span id="escalation-claim-label">claim</span>)</label>
+                  <input id="escalation-note" type="text" required value="Verified against Worker runtime trace; confidence confirmed.">
+                </div>
+                <div class="button-row">
+                  <button type="submit" class="btn-primary">Resolve Escalation &amp; Re-Converge</button>
+                </div>
+              </form>
+            </div>
+          </section>
+        </div>
+
+        <!-- Sub-panel C: Dedicated Web Worker Actor Supervision Pane -->
+        <section class="panel-box" aria-labelledby="actor-heading">
+          <div class="panel-header">
+            <h3 id="actor-heading">Dedicated Web Worker Actor Supervision (<code>/worker-actor.js</code> over <code>MessageChannel</code>)</h3>
+            <div class="button-row">
+              <button type="button" class="btn-primary" id="actor-batch-btn">Send Parallel Batch (6 Tasks)</button>
+              <button type="button" class="btn-danger" id="actor-crash-btn">Inject Actor Crash</button>
+            </div>
+          </div>
+
+          <div class="actor-stats">
+            <div class="actor-stat">
+              <div class="actor-stat-label">Queue Depth / Cap</div>
+              <div class="actor-stat-val" id="actor-queue-cap">0 / 2</div>
+            </div>
+            <div class="actor-stat">
+              <div class="actor-stat-label">In-Flight</div>
+              <div class="actor-stat-val" id="actor-inflight">0</div>
+            </div>
+            <div class="actor-stat">
+              <div class="actor-stat-label">Completed Jobs</div>
+              <div class="actor-stat-val" id="actor-completed">0</div>
+            </div>
+            <div class="actor-stat">
+              <div class="actor-stat-label">Crash Faults / Restarts</div>
+              <div class="actor-stat-val" id="actor-restarts">0 / 0</div>
+            </div>
+          </div>
+
+          <div id="actor-slots" class="actor-slots"></div>
+        </section>
+
+        <!-- Sub-panel D: Deterministic Trace Export & Replay + Wire Inspector -->
+        <section class="panel-box" aria-labelledby="trace-heading">
+          <div class="panel-header">
+            <h3 id="trace-heading">Deterministic Trace Replay &amp; Wire Inspector</h3>
+            <div class="button-row">
+              <button type="button" id="export-log-btn">Export Event Log (JSON)</button>
+              <button type="button" class="btn-primary" id="replay-log-btn">Replay From Event Log</button>
+              <a id="download-log-link" class="badge" href="#" download="statechart-event-log.json">Download JSON</a>
+            </div>
+          </div>
+
+          <div id="replay-status-banner" class="status-banner">
+            Every statechart dispatch appends to the immutable event log. Click <strong>Replay From Event Log</strong> to reconstruct state from <code>idle</code> and verify deterministic parity.
+          </div>
+
+          <div class="button-row">
+            <button type="button" class="wire-tab-btn" data-wire-view="event-log">Event Log JSON</button>
+            <button type="button" class="wire-tab-btn" data-wire-view="ndjson">HTTP NDJSON Wire</button>
+            <button type="button" class="wire-tab-btn" data-wire-view="blackboard">Blackboard Rules &amp; Tuples</button>
+            <button type="button" class="wire-tab-btn" data-wire-view="actor">Actor MessageChannel Log</button>
+          </div>
+
+          <details class="wire-details" name="wire" open>
+            <summary>Code &amp; HTTP Wire Inspector</summary>
+            <div class="wire-body">
+              <pre tabindex="0" class="code-view"><code id="wire-inspector-code">Initializing wire inspector...</code></pre>
+            </div>
+          </details>
+
+          <details class="wire-details" name="wire">
+            <summary>Machine Contracts &amp; Invariants Reference</summary>
+            <div class="wire-body">
+              <pre tabindex="0" class="code-view"><code>// Statechart Pure Reducer Contract
+transition(state, event, ctx) =&gt; { nextState, nextCtx, valid, reason, effects }
+deriveUiSignals(state, ctx) =&gt; Object.freeze({ activeState, allowedEvents, canSubmitHuman, canPublish, ... })
+
+// Blackboard Pattern Predicate + Revision Dedupe Key
+dedupeKey = `${rule.id}:${tuple.id}:rev${tuple.revision}`
+matchTuplePattern(tuple, { kind: "claim", confidenceLt: 0.6, escalationHandled: false })
+
+// Dedicated Web Worker Actor MessageChannel Handshake
+worker.postMessage({ type: "INIT_PORT", actorId }, [channel.port2])
+port1.postMessage({ type: "RUN_TASK", task })</code></pre>
+            </div>
+          </details>
+        </section>
+
+        <!-- Scaling vs Breaking Panel -->
+        <section class="panel-box" aria-labelledby="scaling-heading">
+          <div class="panel-header">
+            <h3 id="scaling-heading">Where This Model Scales vs. Where It Breaks</h3>
+          </div>
+          <div class="scaling-grid">
+            <article class="scaling-card">
+              <h3>Cyclic <code>effect()</code></h3>
+              <dl>
+                <dt>Where it scales</dt>
+                <dd>Acyclic DAGs where derived read-only values propagate forward without feeding back into upstream inputs.</dd>
+                <dt>Where it breaks</dt>
+                <dd>Bidirectional <code>Agent &lt;-&gt; Human</code> cycles, dynamic inner effects without cleanup disposers, and out-of-band string sentinels like <code>##STOP##</code>.</dd>
+              </dl>
+            </article>
+            <article class="scaling-card">
+              <h3>Statechart + Signals</h3>
+              <dl>
+                <dt>Where it scales</dt>
+                <dd>Single-coordinator workflows needing strict phase invariants, audit logs, deterministic replay, and one-way UI bindings.</dd>
+                <dt>Where it breaks</dt>
+                <dd>Combinatorial state explosion when dozens of independent claims or autonomous agents run concurrently without shared serialization.</dd>
+              </dl>
+            </article>
+            <article class="scaling-card">
+              <h3>Blackboard + Worker Actors</h3>
+              <dl>
+                <dt>Where it scales</dt>
+                <dd>Decoupled multi-agent pipelines reacting to declarative tuple predicates with worker-thread crash isolation and queue recovery.</dd>
+                <dt>Where it breaks</dt>
+                <dd>Non-monotonic rules that toggle tuple fields back and forth without revision dedupe, risking livelock until max-step caps intervene.</dd>
+              </dl>
+            </article>
+          </div>
+        </section>
+      </section>
+    </section>
+  </main>
+
+  <footer class="footer-bar">
+    <span>Built for <a href="https://aifoc.us/projects/">aifoc.us</a> &middot; Pure ESM shared across browser, Dedicated Web Workers, and Node tests.</span>
+    <span><a href="https://github.com/PaulKinlan/reactive-agent-machines">Source Repository</a></span>
+  </footer>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
