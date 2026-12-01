@@ -557,6 +557,81 @@ port1.postMessage({ type: "RUN_TASK", task })</code></pre>
         </section>
       </section>
     </section>
+
+    <section class="dev-blueprint" aria-label="Developer code and future of web development blueprint">
+      <div class="blueprint-header">
+        <span class="blueprint-eyebrow">Developer Code &amp; Future of Web Development</span>
+        <h2>What You Actually Write With This Pattern</h2>
+        <p class="blueprint-intro">
+          Wiring bidirectional <code>Agent &lt;-&gt; Human</code> loops through mutable signals and <code>effect()</code> writebacks produces cyclic re-triggers, leaked inner subscriptions, and fragile <code>##STOP##</code> string checks on the UI thread. Separating transition control into a pure finite-state reducer with frozen UI projection signals or a monotonic tuple-space blackboard backed by supervised Dedicated Web Worker actors eliminates cycle runaways.
+        </p>
+      </div>
+      <div class="blueprint-compare">
+        <div class="blueprint-col">
+          <span class="blueprint-col-label blueprint-label-today">Today's pattern (the friction)</span>
+          <pre class="code-view blueprint-code" tabindex="0"><code>// Cyclic Agent &lt;-&gt; Human effect() ping-pong + ##STOP## sentinel
+effect(() =&gt; {
+  // Format drift or missing token bypasses string sentinel checks
+  if (agentDraft.value.includes("##STOP##")) return;
+  // Inner effect() leaks an uncleaned subscription every turn
+  effect(() =&gt; {
+    const check = verifyClaim(humanAnswer.value);
+    // Writeback re-triggers upstream interviewer on main thread
+    agentDraft.value = `${check.note} -&gt; clarify turn`;
+  });
+});</code></pre>
+        </div>
+        <div class="blueprint-col">
+          <span class="blueprint-col-label blueprint-label-future">With this pattern (what you author)</span>
+          <pre class="code-view blueprint-code" tabindex="0"><code>// Pure FSM reducer + frozen read-only derived UI projection signals
+const { nextState, nextCtx, valid, effects } = transition(state, event, ctx);
+const ui = deriveUiSignals(nextState, nextCtx); // Frozen: canSubmitHuman, canPublish
+
+// Or monotonic tuple predicates in a supervised Worker actor pool
+const match = matchTuplePattern(tuple, {
+  kind: "claim", confidenceLt: 0.6, escalationHandled: false,
+});
+const supervisor = createActorSupervisor({ poolSize: 2 });
+await supervisor.enqueue({ id: "task-1", kind: "verify_claim", payload });</code></pre>
+        </div>
+      </div>
+      <details class="blueprint-details" open>
+        <summary>Core Plumbing Required Today (Browser + Edge / Protocol Contract)</summary>
+        <pre class="code-view blueprint-code" tabindex="0"><code>// public/lib/machines.js — Pure guard check &amp; MessageChannel actor spawn
+const allowed = ALLOWED_EVENTS_BY_STATE[state] || [];
+if (!allowed.includes(eventType)) {
+  return { nextState: state, nextCtx: { ...safeCtx, illegalBlocked: safeCtx.illegalBlocked + 1 }, valid: false };
+}
+const channel = new MessageChannel();
+worker.postMessage({ type: "INIT_PORT", actorId }, [channel.port2]);
+
+// public/worker-actor.js — Dedicated Worker port loop isolating faults off main thread
+channelPort.onmessage = async (portEvent) =&gt; {
+  const msg = portEvent.data || {};
+  if (msg.type !== "RUN_TASK" || !msg.task) return;
+  const result = await processActorTask(msg.task, boundActorId);
+  channelPort.postMessage({ type: "TASK_RESULT", taskId: msg.task.id, result });
+};
+
+// src/worker.ts — Strict CSP permitting same-origin module workers + /api/agent-step
+// Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self'; object-src 'none';
+const stream = createNdjsonStream(payload, request.signal);</code></pre>
+      </details>
+      <div class="blueprint-shifts">
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">What disappears</span>
+          <p>Out-of-band <code>##STOP##</code> substring sentinels, bidirectional signal writebacks inside <code>effect()</code>, leaked inner subscriptions, and uncaught agent faults crashing the main UI loop.</p>
+        </div>
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">What becomes explicit</span>
+          <p>Allowed state-event transition guards, frozen read-only UI signal projections (<code>deriveUiSignals</code>), revision-deduped tuple predicates (<code>ruleId:tupleId:revN</code>), <code>MessageChannel</code> worker pools, and <code>worker-src 'self'</code> CSP boundaries.</p>
+        </div>
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">Platform gaps remaining</span>
+          <p>Browsers have no built-in statechart coordinator, tuple-space blackboard, or actor supervisor; applications must build <code>MessageChannel</code> handshakes, crash-restart retry queues, and replayable event logs on top of Dedicated Web Workers.</p>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="footer-bar">
