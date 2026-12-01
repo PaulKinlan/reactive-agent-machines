@@ -54,6 +54,160 @@
         </p>
       </div>
     </section>
+    <nav class="lab-jump-bar" aria-label="Quick section navigation">
+      <a class="jump-pill jump-pill-code" href="#developer-code">&lt;/&gt; Code &amp; Page Setup</a>
+      <a class="jump-pill jump-pill-demo" href="#live-demo">&#9654; Skip to Live Interactive Demo</a>
+    </nav>
+    <section id="developer-code" class="dev-blueprint" aria-label="Developer code and future of web development blueprint">
+      <div class="blueprint-header">
+        <span class="blueprint-eyebrow">Developer Code &amp; Future of Web Development</span>
+        <h2>What You Actually Write With This Pattern</h2>
+        <p class="blueprint-intro">
+          Wiring bidirectional <code>Agent &lt;-&gt; Human</code> loops through mutable signals and <code>effect()</code> writebacks produces cyclic re-triggers, leaked inner subscriptions, and fragile <code>##STOP##</code> string checks on the UI thread. Separating transition control into a pure finite-state reducer with frozen UI projection signals or a monotonic tuple-space blackboard backed by supervised Dedicated Web Worker actors eliminates cycle runaways.
+        </p>
+        <div class="blueprint-files" aria-label="Real implementation source files">
+          <span class="blueprint-files-label">Real source files:</span>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/reactive-agent-machines/blob/main/public/index.html" target="_blank" rel="noopener noreferrer">public/index.html</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/reactive-agent-machines/blob/main/public/lib/machines.js" target="_blank" rel="noopener noreferrer">public/lib/machines.js</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/reactive-agent-machines/blob/main/public/worker-actor.js" target="_blank" rel="noopener noreferrer">public/worker-actor.js</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/reactive-agent-machines/blob/main/public/app.js" target="_blank" rel="noopener noreferrer">public/app.js</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/reactive-agent-machines/blob/main/src/worker.ts" target="_blank" rel="noopener noreferrer">src/worker.ts</a>
+        </div>
+      </div>
+      <div class="blueprint-compare">
+        <div class="blueprint-col">
+          <span class="blueprint-col-label blueprint-label-today">Today's pattern (the friction)</span>
+          <pre class="code-view blueprint-code" tabindex="0"><code>// Cyclic Agent &lt;-&gt; Human effect() ping-pong + ##STOP## sentinel
+effect(() =&gt; {
+  // Format drift or missing token bypasses string sentinel checks
+  if (agentDraft.value.includes("##STOP##")) return;
+  // Inner effect() leaks an uncleaned subscription every turn
+  effect(() =&gt; {
+    const check = verifyClaim(humanAnswer.value);
+    // Writeback re-triggers upstream interviewer on main thread
+    agentDraft.value = `${check.note} -&gt; clarify turn`;
+  });
+});</code></pre>
+        </div>
+        <div class="blueprint-col">
+          <span class="blueprint-col-label blueprint-label-future">With this pattern (what you author)</span>
+          <pre class="code-view blueprint-code" tabindex="0"><code>// Pure FSM reducer + frozen read-only derived UI projection signals
+const { nextState, nextCtx, valid, effects } = transition(state, event, ctx);
+const ui = deriveUiSignals(nextState, nextCtx); // Frozen: canSubmitHuman, canPublish
+
+// Or monotonic tuple predicates in a supervised Worker actor pool
+const match = matchTuplePattern(tuple, {
+  kind: "claim", confidenceLt: 0.6, escalationHandled: false,
+});
+const supervisor = createActorSupervisor({ poolSize: 2 });
+await supervisor.enqueue({ id: "task-1", kind: "verify_claim", payload });</code></pre>
+        </div>
+      </div>
+      <details class="blueprint-details blueprint-setup" open>
+        <summary>Complete Page Setup: Real Definition, HTML Markup &amp; Wiring</summary>
+        <p class="blueprint-setup-note">Full runtime setup: DOM mount targets in <code>public/index.html</code>, verbatim <code>ALLOWED_EVENTS_BY_STATE</code> and <code>BLACKBOARD_RULES</code> predicates from <code>public/lib/machines.js</code>, and <code>MessageChannel</code> Dedicated Worker + <code>worker-src 'self'</code> CSP wiring across <code>public/app.js</code>, <code>public/worker-actor.js</code>, and <code>src/worker.ts</code>.</p>
+        <pre class="code-view blueprint-code" tabindex="0"><code>&lt;!-- 1. Page HTML Setup (public/index.html) --&gt;
+&lt;input id="sc-human-input" type="text" value="Workers isolate actors over MessageChannel with explicit restart queues." /&gt;
+&lt;div id="sc-transition-buttons" class="button-row"&gt;&lt;/div&gt;
+&lt;dl class="signal-readout"&gt;
+  &lt;dd id="sig-active-state"&gt;idle&lt;/dd&gt;&lt;dd id="sig-can-human"&gt;false&lt;/dd&gt;&lt;dd id="sig-can-publish"&gt;false&lt;/dd&gt;
+&lt;/dl&gt;
+&lt;tbody id="bb-tuples-tbody"&gt;&lt;/tbody&gt;
+&lt;form id="escalation-form"&gt;&lt;input id="escalation-note" type="text" required /&gt;&lt;/form&gt;
+&lt;div id="actor-slots" class="actor-slots"&gt;&lt;/div&gt;
+&lt;script type="module" src="/app.js"&gt;&lt;/script&gt;
+
+// 2. Concrete Guard &amp; Blackboard Definitions (verbatim from public/lib/machines.js)
+const ALLOWED_EVENTS_BY_STATE = Object.freeze({
+  idle: ["START_INTERVIEW", "RESET"],
+  interviewing: ["ASK_HUMAN", "RESET"],
+  awaiting_human: ["SUBMIT_HUMAN_ANSWER", "RESET"],
+  fact_checking: ["VERIFICATION_PASSED", "NEEDS_CLARIFICATION", "RESET"],
+  revising: ["FINALIZE_DRAFT", "RESET"],
+  done: ["RESET"],
+});
+
+export const BLACKBOARD_RULES = Object.freeze([
+  {
+    id: "escalate-low-confidence",
+    agent: "EscalationRouter",
+    description: "Route claims with confidence &lt; 0.60 to human escalation",
+    when: { kind: "claim", confidenceLt: 0.6, escalationHandled: false },
+  },
+  {
+    id: "escalate-disputed-claim",
+    agent: "EscalationRouter",
+    description: "Route disputed claims to human escalation",
+    when: { kind: "claim", disputed: true, escalationHandled: false },
+  },
+  {
+    id: "apply-human-escalation",
+    agent: "Reconciler",
+    description: "Apply resolved human escalation back to referenced claim",
+    when: { kind: "escalation", resolved: true, applied: false },
+  },
+  {
+    id: "fact-check-claim",
+    agent: "FactChecker",
+    description: "Verify unverified, undisputed claims with confidence &gt;= 0.60",
+    when: { kind: "claim", verified: false, disputed: false, confidenceGte: 0.6 },
+  },
+  {
+    id: "publish-clean-draft",
+    agent: "Publisher",
+    description: "Publish draft once unresolvedFlags === 0 and claims exist",
+    when: { kind: "draft", unresolvedFlags: 0, published: false },
+  },
+]);
+
+// 3. Dedicated Worker + MessageChannel + CSP Setup (public/app.js + public/worker-actor.js + src/worker.ts)
+const supervisor = createActorSupervisor({ poolSize: 2, onUpdate: renderActorSnapshot });
+// Inside createActorSupervisor():
+const worker = new Worker("/worker-actor.js", { type: "module", name: actorId });
+const channel = new MessageChannel();
+worker.postMessage({ type: "INIT_PORT", actorId }, [channel.port2]);
+// public/worker-actor.js receives event.ports[0] and executes processActorTask(msg.task, boundActorId)
+// src/worker.ts emits strict CSP header permitting same-origin module workers + /api/agent-step:
+// "default-src 'self'; script-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self';"</code></pre>
+      </details>
+      <details class="blueprint-details">
+        <summary>Core Plumbing Required Today (Browser + Edge / Protocol Contract)</summary>
+        <pre class="code-view blueprint-code" tabindex="0"><code>// public/lib/machines.js — Pure guard check &amp; MessageChannel actor spawn
+const allowed = ALLOWED_EVENTS_BY_STATE[state] || [];
+if (!allowed.includes(eventType)) {
+  return { nextState: state, nextCtx: { ...safeCtx, illegalBlocked: safeCtx.illegalBlocked + 1 }, valid: false };
+}
+const channel = new MessageChannel();
+worker.postMessage({ type: "INIT_PORT", actorId }, [channel.port2]);
+
+// public/worker-actor.js — Dedicated Worker port loop isolating faults off main thread
+channelPort.onmessage = async (portEvent) =&gt; {
+  const msg = portEvent.data || {};
+  if (msg.type !== "RUN_TASK" || !msg.task) return;
+  const result = await processActorTask(msg.task, boundActorId);
+  channelPort.postMessage({ type: "TASK_RESULT", taskId: msg.task.id, result });
+};
+
+// src/worker.ts — Strict CSP permitting same-origin module workers + /api/agent-step
+// Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self'; object-src 'none';
+const stream = createNdjsonStream(payload, request.signal);</code></pre>
+      </details>
+      <div class="blueprint-shifts">
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">What disappears</span>
+          <p>Out-of-band <code>##STOP##</code> substring sentinels, bidirectional signal writebacks inside <code>effect()</code>, leaked inner subscriptions, and uncaught agent faults crashing the main UI loop.</p>
+        </div>
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">What becomes explicit</span>
+          <p>Allowed state-event transition guards, frozen read-only UI signal projections (<code>deriveUiSignals</code>), revision-deduped tuple predicates (<code>ruleId:tupleId:revN</code>), <code>MessageChannel</code> worker pools, and <code>worker-src 'self'</code> CSP boundaries.</p>
+        </div>
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">Platform gaps remaining</span>
+          <p>Browsers have no built-in statechart coordinator, tuple-space blackboard, or actor supervisor; applications must build <code>MessageChannel</code> handshakes, crash-restart retry queues, and replayable event logs on top of Dedicated Web Workers.</p>
+        </div>
+      </div>
+    </section>
+    <div id="live-demo" class="live-demo-anchor" tabindex="-1"></div>
 
     <section class="section-block" aria-labelledby="concept-heading">
       <h2 id="concept-heading" class="visually-hidden">Problem, Goal, and Mechanism</h2>
@@ -558,155 +712,6 @@ port1.postMessage({ type: "RUN_TASK", task })</code></pre>
       </section>
     </section>
 
-    <section class="dev-blueprint" aria-label="Developer code and future of web development blueprint">
-      <div class="blueprint-header">
-        <span class="blueprint-eyebrow">Developer Code &amp; Future of Web Development</span>
-        <h2>What You Actually Write With This Pattern</h2>
-        <p class="blueprint-intro">
-          Wiring bidirectional <code>Agent &lt;-&gt; Human</code> loops through mutable signals and <code>effect()</code> writebacks produces cyclic re-triggers, leaked inner subscriptions, and fragile <code>##STOP##</code> string checks on the UI thread. Separating transition control into a pure finite-state reducer with frozen UI projection signals or a monotonic tuple-space blackboard backed by supervised Dedicated Web Worker actors eliminates cycle runaways.
-        </p>
-        <div class="blueprint-files" aria-label="Real implementation source files">
-          <span class="blueprint-files-label">Real source files:</span>
-          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/reactive-agent-machines/blob/main/public/index.html" target="_blank" rel="noopener noreferrer">public/index.html</a>
-          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/reactive-agent-machines/blob/main/public/lib/machines.js" target="_blank" rel="noopener noreferrer">public/lib/machines.js</a>
-          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/reactive-agent-machines/blob/main/public/worker-actor.js" target="_blank" rel="noopener noreferrer">public/worker-actor.js</a>
-          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/reactive-agent-machines/blob/main/public/app.js" target="_blank" rel="noopener noreferrer">public/app.js</a>
-          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/reactive-agent-machines/blob/main/src/worker.ts" target="_blank" rel="noopener noreferrer">src/worker.ts</a>
-        </div>
-      </div>
-      <div class="blueprint-compare">
-        <div class="blueprint-col">
-          <span class="blueprint-col-label blueprint-label-today">Today's pattern (the friction)</span>
-          <pre class="code-view blueprint-code" tabindex="0"><code>// Cyclic Agent &lt;-&gt; Human effect() ping-pong + ##STOP## sentinel
-effect(() =&gt; {
-  // Format drift or missing token bypasses string sentinel checks
-  if (agentDraft.value.includes("##STOP##")) return;
-  // Inner effect() leaks an uncleaned subscription every turn
-  effect(() =&gt; {
-    const check = verifyClaim(humanAnswer.value);
-    // Writeback re-triggers upstream interviewer on main thread
-    agentDraft.value = `${check.note} -&gt; clarify turn`;
-  });
-});</code></pre>
-        </div>
-        <div class="blueprint-col">
-          <span class="blueprint-col-label blueprint-label-future">With this pattern (what you author)</span>
-          <pre class="code-view blueprint-code" tabindex="0"><code>// Pure FSM reducer + frozen read-only derived UI projection signals
-const { nextState, nextCtx, valid, effects } = transition(state, event, ctx);
-const ui = deriveUiSignals(nextState, nextCtx); // Frozen: canSubmitHuman, canPublish
-
-// Or monotonic tuple predicates in a supervised Worker actor pool
-const match = matchTuplePattern(tuple, {
-  kind: "claim", confidenceLt: 0.6, escalationHandled: false,
-});
-const supervisor = createActorSupervisor({ poolSize: 2 });
-await supervisor.enqueue({ id: "task-1", kind: "verify_claim", payload });</code></pre>
-        </div>
-      </div>
-      <details class="blueprint-details blueprint-setup" open>
-        <summary>Complete Page Setup: Real Definition, HTML Markup &amp; Wiring</summary>
-        <p class="blueprint-setup-note">Full runtime setup: DOM mount targets in <code>public/index.html</code>, verbatim <code>ALLOWED_EVENTS_BY_STATE</code> and <code>BLACKBOARD_RULES</code> predicates from <code>public/lib/machines.js</code>, and <code>MessageChannel</code> Dedicated Worker + <code>worker-src 'self'</code> CSP wiring across <code>public/app.js</code>, <code>public/worker-actor.js</code>, and <code>src/worker.ts</code>.</p>
-        <pre class="code-view blueprint-code" tabindex="0"><code>&lt;!-- 1. Page HTML Setup (public/index.html) --&gt;
-&lt;input id="sc-human-input" type="text" value="Workers isolate actors over MessageChannel with explicit restart queues." /&gt;
-&lt;div id="sc-transition-buttons" class="button-row"&gt;&lt;/div&gt;
-&lt;dl class="signal-readout"&gt;
-  &lt;dd id="sig-active-state"&gt;idle&lt;/dd&gt;&lt;dd id="sig-can-human"&gt;false&lt;/dd&gt;&lt;dd id="sig-can-publish"&gt;false&lt;/dd&gt;
-&lt;/dl&gt;
-&lt;tbody id="bb-tuples-tbody"&gt;&lt;/tbody&gt;
-&lt;form id="escalation-form"&gt;&lt;input id="escalation-note" type="text" required /&gt;&lt;/form&gt;
-&lt;div id="actor-slots" class="actor-slots"&gt;&lt;/div&gt;
-&lt;script type="module" src="/app.js"&gt;&lt;/script&gt;
-
-// 2. Concrete Guard &amp; Blackboard Definitions (verbatim from public/lib/machines.js)
-const ALLOWED_EVENTS_BY_STATE = Object.freeze({
-  idle: ["START_INTERVIEW", "RESET"],
-  interviewing: ["ASK_HUMAN", "RESET"],
-  awaiting_human: ["SUBMIT_HUMAN_ANSWER", "RESET"],
-  fact_checking: ["VERIFICATION_PASSED", "NEEDS_CLARIFICATION", "RESET"],
-  revising: ["FINALIZE_DRAFT", "RESET"],
-  done: ["RESET"],
-});
-
-export const BLACKBOARD_RULES = Object.freeze([
-  {
-    id: "escalate-low-confidence",
-    agent: "EscalationRouter",
-    description: "Route claims with confidence &lt; 0.60 to human escalation",
-    when: { kind: "claim", confidenceLt: 0.6, escalationHandled: false },
-  },
-  {
-    id: "escalate-disputed-claim",
-    agent: "EscalationRouter",
-    description: "Route disputed claims to human escalation",
-    when: { kind: "claim", disputed: true, escalationHandled: false },
-  },
-  {
-    id: "apply-human-escalation",
-    agent: "Reconciler",
-    description: "Apply resolved human escalation back to referenced claim",
-    when: { kind: "escalation", resolved: true, applied: false },
-  },
-  {
-    id: "fact-check-claim",
-    agent: "FactChecker",
-    description: "Verify unverified, undisputed claims with confidence &gt;= 0.60",
-    when: { kind: "claim", verified: false, disputed: false, confidenceGte: 0.6 },
-  },
-  {
-    id: "publish-clean-draft",
-    agent: "Publisher",
-    description: "Publish draft once unresolvedFlags === 0 and claims exist",
-    when: { kind: "draft", unresolvedFlags: 0, published: false },
-  },
-]);
-
-// 3. Dedicated Worker + MessageChannel + CSP Setup (public/app.js + public/worker-actor.js + src/worker.ts)
-const supervisor = createActorSupervisor({ poolSize: 2, onUpdate: renderActorSnapshot });
-// Inside createActorSupervisor():
-const worker = new Worker("/worker-actor.js", { type: "module", name: actorId });
-const channel = new MessageChannel();
-worker.postMessage({ type: "INIT_PORT", actorId }, [channel.port2]);
-// public/worker-actor.js receives event.ports[0] and executes processActorTask(msg.task, boundActorId)
-// src/worker.ts emits strict CSP header permitting same-origin module workers + /api/agent-step:
-// "default-src 'self'; script-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self';"</code></pre>
-      </details>
-      <details class="blueprint-details" open>
-        <summary>Core Plumbing Required Today (Browser + Edge / Protocol Contract)</summary>
-        <pre class="code-view blueprint-code" tabindex="0"><code>// public/lib/machines.js — Pure guard check &amp; MessageChannel actor spawn
-const allowed = ALLOWED_EVENTS_BY_STATE[state] || [];
-if (!allowed.includes(eventType)) {
-  return { nextState: state, nextCtx: { ...safeCtx, illegalBlocked: safeCtx.illegalBlocked + 1 }, valid: false };
-}
-const channel = new MessageChannel();
-worker.postMessage({ type: "INIT_PORT", actorId }, [channel.port2]);
-
-// public/worker-actor.js — Dedicated Worker port loop isolating faults off main thread
-channelPort.onmessage = async (portEvent) =&gt; {
-  const msg = portEvent.data || {};
-  if (msg.type !== "RUN_TASK" || !msg.task) return;
-  const result = await processActorTask(msg.task, boundActorId);
-  channelPort.postMessage({ type: "TASK_RESULT", taskId: msg.task.id, result });
-};
-
-// src/worker.ts — Strict CSP permitting same-origin module workers + /api/agent-step
-// Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self'; object-src 'none';
-const stream = createNdjsonStream(payload, request.signal);</code></pre>
-      </details>
-      <div class="blueprint-shifts">
-        <div class="blueprint-shift-card">
-          <span class="blueprint-shift-label">What disappears</span>
-          <p>Out-of-band <code>##STOP##</code> substring sentinels, bidirectional signal writebacks inside <code>effect()</code>, leaked inner subscriptions, and uncaught agent faults crashing the main UI loop.</p>
-        </div>
-        <div class="blueprint-shift-card">
-          <span class="blueprint-shift-label">What becomes explicit</span>
-          <p>Allowed state-event transition guards, frozen read-only UI signal projections (<code>deriveUiSignals</code>), revision-deduped tuple predicates (<code>ruleId:tupleId:revN</code>), <code>MessageChannel</code> worker pools, and <code>worker-src 'self'</code> CSP boundaries.</p>
-        </div>
-        <div class="blueprint-shift-card">
-          <span class="blueprint-shift-label">Platform gaps remaining</span>
-          <p>Browsers have no built-in statechart coordinator, tuple-space blackboard, or actor supervisor; applications must build <code>MessageChannel</code> handshakes, crash-restart retry queues, and replayable event logs on top of Dedicated Web Workers.</p>
-        </div>
-      </div>
-    </section>
   </main>
 
   <footer class="footer-bar">
