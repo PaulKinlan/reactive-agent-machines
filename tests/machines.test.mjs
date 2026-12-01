@@ -77,6 +77,27 @@ test("2. statechart-signals blocks illegal transitions and deterministically rep
   assert.equal(replayed.state, machine.getState());
   assert.deepEqual(replayed.ctx, machine.getContext());
   assert.deepEqual(replayed.uiSignals, machine.getUiSignals());
+
+  // Low-confidence claim blocks VERIFICATION_PASSED until clarified
+  const lowConfMachine = createStatechartMachine(createInitialStatechartContext("Confidence check"));
+  lowConfMachine.dispatch({ type: "START_INTERVIEW", payload: { topic: "Confidence check" } });
+  lowConfMachine.dispatch({ type: "ASK_HUMAN", payload: { question: "Q1" } });
+  lowConfMachine.dispatch({
+    type: "SUBMIT_HUMAN_ANSWER",
+    payload: { answer: "Uncertain claim", confidence: 0.42 },
+  });
+  const blockedLow = lowConfMachine.dispatch({ type: "VERIFICATION_PASSED", payload: {} });
+  assert.equal(blockedLow.valid, false);
+  assert.equal(lowConfMachine.getState(), "fact_checking");
+
+  lowConfMachine.dispatch({ type: "NEEDS_CLARIFICATION", payload: { question: "Cite source" } });
+  lowConfMachine.dispatch({
+    type: "SUBMIT_HUMAN_ANSWER",
+    payload: { answer: "Verified source citation", confidence: 0.91 },
+  });
+  const passedAfterClarify = lowConfMachine.dispatch({ type: "VERIFICATION_PASSED", payload: {} });
+  assert.equal(passedAfterClarify.valid, true);
+  assert.equal(lowConfMachine.getState(), "revising");
 });
 
 test("3. blackboard-rules fires matching predicates and converges to fixed point", () => {
@@ -209,16 +230,31 @@ test("4. actor supervisor restarts cleanly after simulated worker fault and comp
   }
 });
 
-test("5. Worker GET / includes worker-src 'self' CSP and POST /api/agent-step streams abort-aware NDJSON", async () => {
+test("5. Worker sets CSP frame-ancestors + no-cache headers on static assets and streams abort-aware NDJSON", async () => {
   const indexHtml = await fs.readFile(path.join(rootDir, "public/index.html"), "utf8");
   const mockEnv = {
     ASSETS: {
       async fetch(req) {
         const u = new URL(req.url);
-        if (u.pathname === "/") {
+        if (u.pathname === "/" || u.pathname === "/index.html") {
           return new Response(indexHtml, {
             status: 200,
             headers: { "Content-Type": "text/html; charset=utf-8" },
+          });
+        }
+        if (
+          u.pathname === "/styles.css" ||
+          u.pathname === "/app.js" ||
+          u.pathname === "/worker-actor.js" ||
+          u.pathname.startsWith("/lib/")
+        ) {
+          return new Response("/* asset */", {
+            status: 200,
+            headers: {
+              "Content-Type": u.pathname.endsWith(".css")
+                ? "text/css; charset=utf-8"
+                : "application/javascript; charset=utf-8",
+            },
           });
         }
         return new Response("Not found", { status: 404 });
@@ -230,15 +266,36 @@ test("5. Worker GET / includes worker-src 'self' CSP and POST /api/agent-step st
     passThroughOnException() {},
   };
 
-  // Verify GET / CSP headers
-  const rootRes = await worker.fetch(new Request("https://example.workers.dev/"), mockEnv, mockCtx);
-  assert.equal(rootRes.status, 200);
-  const csp = rootRes.headers.get("content-security-policy") || "";
-  assert.ok(csp.includes("worker-src 'self'"), `Missing worker-src 'self' in CSP: ${csp}`);
-  assert.ok(csp.includes("frame-ancestors 'self' https://aifoc.us"), `Missing frame-ancestors in CSP: ${csp}`);
-  const htmlBody = await rootRes.text();
-  assert.ok(htmlBody.includes("why-callout"));
-  assert.ok(htmlBody.includes("concept-grid"));
+  // Verify GET / and /index.html CSP + Cache-Control headers
+  for (const docPath of ["/", "/index.html"]) {
+    const docRes = await worker.fetch(new Request(`https://example.workers.dev${docPath}`), mockEnv, mockCtx);
+    assert.equal(docRes.status, 200);
+    const csp = docRes.headers.get("content-security-policy") || "";
+    assert.ok(csp.includes("worker-src 'self'"), `Missing worker-src 'self' in CSP: ${csp}`);
+    assert.ok(
+      csp.includes("frame-ancestors 'self' https://aifoc.us https://*.aifoc.us http://localhost:* http://127.0.0.1:*"),
+      `Missing frame-ancestors in CSP: ${csp}`
+    );
+    assert.equal(docRes.headers.get("x-frame-options"), null, "X-Frame-Options must not be set");
+    assert.equal(docRes.headers.get("cache-control"), "no-cache", `${docPath} must set Cache-Control: no-cache`);
+    const htmlBody = await docRes.text();
+    assert.ok(htmlBody.includes("why-callout"));
+    assert.ok(htmlBody.includes("concept-grid"));
+  }
+
+  // Verify static assets emit Cache-Control: no-cache
+  for (const assetPath of [
+    "/styles.css",
+    "/app.js",
+    "/worker-actor.js",
+    "/lib/machines.js",
+    "/lib/syntax-highlight.js",
+  ]) {
+    const assetRes = await worker.fetch(new Request(`https://example.workers.dev${assetPath}`), mockEnv, mockCtx);
+    assert.equal(assetRes.status, 200);
+    assert.equal(assetRes.headers.get("cache-control"), "no-cache", `${assetPath} must set Cache-Control: no-cache`);
+    assert.equal(assetRes.headers.get("x-content-type-options"), "nosniff");
+  }
 
   // Verify POST /api/agent-step NDJSON stream
   const apiRes = await worker.fetch(
@@ -280,15 +337,23 @@ test("5. Worker GET / includes worker-src 'self' CSP and POST /api/agent-step st
   assert.equal(afterAbort.done, true);
 });
 
-test("6. Security & hygiene checks: zero innerHTML or inline styles/scripts in public assets", async () => {
-  const publicFiles = ["public/index.html", "public/app.js", "public/worker-actor.js", "public/lib/machines.js"];
+test("6. Security & hygiene checks: zero unsafe HTML/script sinks or inline styles/scripts in public assets", async () => {
+  const publicFiles = [
+    "public/index.html",
+    "public/app.js",
+    "public/worker-actor.js",
+    "public/lib/machines.js",
+    "public/lib/syntax-highlight.js",
+  ];
+  const sinkRe = /\b(innerHTML|outerHTML|insertAdjacentHTML|setHTMLUnsafe|srcdoc|createContextualFragment|document\.write|eval)\b|\bnew\s+Function\b/;
   for (const rel of publicFiles) {
     const content = await fs.readFile(path.join(rootDir, rel), "utf8");
-    assert.equal(content.includes("innerHTML"), false, `${rel} must not contain innerHTML`);
+    assert.equal(sinkRe.test(content), false, `${rel} must not contain unsafe HTML/script sinks`);
     if (rel.endsWith(".html")) {
       assert.equal(/\sstyle="/i.test(content), false, "index.html must not contain inline style=''");
       assert.equal(/<style[\s>]/i.test(content), false, "index.html must not contain <style>");
-      assert.equal(/\sonclick=/i.test(content), false, "index.html must not contain inline event handlers");
+      assert.equal(/\son[a-z]+\s*=/i.test(content), false, "index.html must not contain inline on* event handlers");
+      assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(content), false, "index.html must not contain inline <script>");
     }
   }
   const comp = runSimpleComparison();

@@ -197,6 +197,10 @@ code {
   margin-bottom: 1.25rem;
 }
 
+.why-callout-item {
+  min-width: 0;
+}
+
 .why-callout-item h2 {
   font-family: var(--font-sans);
   font-size: 0.85rem;
@@ -210,6 +214,7 @@ code {
   margin: 0;
   font-size: 0.9rem;
   color: var(--ink);
+  overflow-wrap: anywhere;
 }
 
 /* Concept grid */
@@ -228,6 +233,7 @@ code {
   background: var(--surface);
   border: 1px solid var(--hairline-strong);
   padding: 1rem 1.1rem;
+  min-width: 0;
 }
 
 .concept-card h3 {
@@ -543,6 +549,7 @@ button[aria-disabled="true"] {
   border: 1px solid var(--hairline-strong);
   padding: 1.1rem 1.2rem;
   margin-bottom: 1.25rem;
+  min-width: 0;
 }
 
 .panel-header {
@@ -567,6 +574,7 @@ button[aria-disabled="true"] {
   background: var(--surface-subtle);
   font-size: 0.88rem;
   margin-bottom: 0.95rem;
+  overflow-wrap: anywhere;
 }
 
 .status-banner.is-warn {
@@ -630,6 +638,7 @@ tbody th {
 .mono-cell {
   font-family: var(--font-mono);
   font-size: 0.82rem;
+  overflow-wrap: anywhere;
 }
 
 /* 3-Column Trace Grid */
@@ -646,6 +655,7 @@ tbody th {
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
+  min-width: 0;
 }
 
 .trace-card-head {
@@ -687,7 +697,7 @@ pre.code-view {
 /* Complex App Grid */
 .stress-grid {
   display: grid;
-  grid-template-columns: 1.15fr 1fr;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   gap: 1rem;
   margin-bottom: 1.25rem;
 }
@@ -747,6 +757,23 @@ pre.code-view {
   flex-direction: column;
   gap: 0.25rem;
   flex: 1 1 15rem;
+  min-width: 0;
+}
+
+.field-group-narrow {
+  flex: 0 1 10.5rem;
+}
+
+.inline-input-pair {
+  display: flex;
+  gap: 0.35rem;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.inline-input-pair input[type="number"] {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .field-group label {
@@ -755,7 +782,8 @@ pre.code-view {
   color: var(--ink);
 }
 
-input[type="text"] {
+input[type="text"],
+input[type="number"] {
   font-family: var(--font-sans);
   font-size: 0.88rem;
   padding: 0.45rem 0.6rem;
@@ -763,6 +791,11 @@ input[type="text"] {
   border-radius: 3px;
   background: var(--surface);
   color: var(--ink);
+  max-width: 100%;
+}
+
+input[type="number"] {
+  font-family: var(--font-mono);
 }
 
 .signal-readout {
@@ -776,6 +809,7 @@ input[type="text"] {
   background: var(--surface-subtle);
   border: 1px solid var(--hairline);
   padding: 0.45rem 0.6rem;
+  min-width: 0;
 }
 
 .signal-kv dt {
@@ -790,6 +824,7 @@ input[type="text"] {
   font-family: var(--font-mono);
   font-size: 0.82rem;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 /* Escalation form */
@@ -816,6 +851,7 @@ input[type="text"] {
   background: var(--surface-subtle);
   border: 1px solid var(--hairline);
   padding: 0.55rem 0.7rem;
+  min-width: 0;
 }
 
 .actor-stat-label {
@@ -842,6 +878,7 @@ input[type="text"] {
   background: var(--surface-subtle);
   padding: 0.65rem 0.8rem;
   font-size: 0.85rem;
+  min-width: 0;
 }
 
 /* Details accordion */
@@ -849,6 +886,7 @@ details.wire-details {
   border: 1px solid var(--hairline-strong);
   background: var(--surface);
   margin-bottom: 0.75rem;
+  min-width: 0;
 }
 
 details.wire-details summary {
@@ -865,6 +903,7 @@ details.wire-details[open] summary {
 
 .wire-body {
   padding: 0.9rem;
+  min-width: 0;
 }
 
 /* Scaling comparison */
@@ -878,6 +917,7 @@ details.wire-details[open] summary {
   background: var(--surface-subtle);
   border: 1px solid var(--hairline-strong);
   padding: 0.9rem 1rem;
+  min-width: 0;
 }
 
 .scaling-card h3 {
@@ -919,7 +959,7 @@ details.wire-details[open] summary {
   .trace-grid,
   .stress-grid,
   .scaling-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .actor-stats {
@@ -927,10 +967,30 @@ details.wire-details[open] summary {
   }
 }
 
+@media (max-width: 740px) {
+  .topbar-inner,
+  .footer-bar {
+    padding-inline: 0.9rem;
+  }
+
+  .page-shell {
+    padding: 1.1rem 0.9rem 2.5rem;
+  }
+
+  .panel-box,
+  .dev-blueprint {
+    padding: 0.95rem;
+  }
+
+  .signal-readout {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 600px) {
   .actor-slots,
   .signal-readout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1021,6 +1081,7 @@ details.wire-details[open] summary {
   border-radius: 8px;
   background: #faf8f4;
   padding: 10px 12px;
+  min-width: 0;
 }
 .blueprint-details > summary {
   cursor: pointer;
@@ -1061,7 +1122,7 @@ details.wire-details[open] summary {
 @media (max-width: 900px) {
   .blueprint-compare,
   .blueprint-shifts {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1142,3 +1203,21 @@ details.wire-details[open] summary {
 .live-demo-anchor {
   scroll-margin-top: 16px;
 }
+
+.badge,
+.topbar-tag,
+.blueprint-file-link {
+  overflow-wrap: anywhere;
+}
+
+.hl-kw { color: #c084fc; font-weight: 500; }
+.hl-str { color: #86efac; }
+.hl-cm { color: #a1a1aa; font-style: italic; }
+.hl-num { color: #fdba74; }
+.hl-fn { color: #7dd3fc; }
+.hl-tag { color: #f9a8d4; }
+.hl-attr { color: #fde047; }
+.hl-key { color: #93c5fd; }
+.hl-hdr { color: #5eead4; font-weight: 500; }
+.hl-ok { color: #4ade80; font-weight: 600; }
+.hl-deny { color: #fca5a5; font-weight: 600; }

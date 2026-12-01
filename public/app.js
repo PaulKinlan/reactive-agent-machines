@@ -10,6 +10,7 @@ import {
   testIllegalTransitionAcrossModels,
   createActorSupervisor,
 } from "/lib/machines.js";
+import { highlightElement } from "/lib/syntax-highlight.js";
 
 const announcer = document.getElementById("sr-announcer");
 function announce(text) {
@@ -84,7 +85,9 @@ function renderWireInspector() {
     btn.setAttribute("aria-pressed", isMatch ? "true" : "false");
   });
   if (wireCodeEl) {
-    wireCodeEl.textContent = wireBuffers[activeWireView] || "";
+    const content = wireBuffers[activeWireView] || "";
+    const lang = activeWireView === "ndjson" ? "auto" : "json";
+    highlightElement(wireCodeEl, content, lang);
   }
 }
 
@@ -138,20 +141,26 @@ function renderSimpleComparison(data, bannerMessage, bannerTone) {
   setCellText("badge-sc", statechart.terminatedBy);
   setCellText("badge-bb", blackboard.terminatedBy);
 
-  setCellText("trace-cyclic", cyclic.trace.join("\n"));
-  setCellText(
-    "trace-sc",
+  highlightElement(
+    document.getElementById("trace-cyclic"),
+    cyclic.trace.join("\n"),
+    "wire"
+  );
+  highlightElement(
+    document.getElementById("trace-sc"),
     statechart.trace
       .map((t) => `[step ${t.step}] ${t.event}: ${t.from} -> ${t.to} (${t.valid ? "ok" : "BLOCKED"}) | ${t.reason}`)
-      .join("\n")
+      .join("\n"),
+    "wire"
   );
-  setCellText(
-    "trace-bb",
+  highlightElement(
+    document.getElementById("trace-bb"),
     blackboard.trace.length > 0
       ? blackboard.trace
           .map((t) => `[pass ${t.step}] ${t.agent}.${t.ruleId} on ${t.tupleId} -> ${t.outcome}`)
           .join("\n")
-      : blackboard.rejectedReason || "0 rule activations (predicate held)."
+      : blackboard.rejectedReason || "0 rule activations (predicate held).",
+    "wire"
   );
 
   if (simpleGuardBanner && bannerMessage) {
@@ -195,9 +204,9 @@ function resetSimpleTests() {
   setCellText("badge-cyclic", "idle");
   setCellText("badge-sc", "idle");
   setCellText("badge-bb", "idle");
-  setCellText("trace-cyclic", "Awaiting run...");
-  setCellText("trace-sc", "Awaiting run...");
-  setCellText("trace-bb", "Awaiting run...");
+  highlightElement(document.getElementById("trace-cyclic"), "Awaiting run...", "plain");
+  highlightElement(document.getElementById("trace-sc"), "Awaiting run...", "plain");
+  highlightElement(document.getElementById("trace-bb"), "Awaiting run...", "plain");
   if (simpleGuardBanner) {
     simpleGuardBanner.textContent =
       "Simple tests reset. Run 3-turn comparison or inject an illegal transition.";
@@ -221,9 +230,25 @@ const complexMachine = createStatechartMachine(
 const scButtonsEl = document.getElementById("sc-transition-buttons");
 const scFeedbackBanner = document.getElementById("sc-feedback-banner");
 const scHumanInput = document.getElementById("sc-human-input");
+const scConfidenceInput = document.getElementById("sc-confidence-input");
+const scLowConfBtn = document.getElementById("sc-low-conf-btn");
 const replayBanner = document.getElementById("replay-status-banner");
 const downloadLogLink = document.getElementById("download-log-link");
 let currentBlobUrl = null;
+
+scLowConfBtn?.addEventListener("click", () => {
+  if (scConfidenceInput) {
+    scConfidenceInput.value = "0.42";
+    announce("Set statechart claim confidence input to 0.42 (below 0.60 threshold).");
+  }
+});
+
+function readConfidenceValue() {
+  if (!scConfidenceInput) return 0.9;
+  const parsed = Number.parseFloat(scConfidenceInput.value);
+  if (!Number.isFinite(parsed)) return 0.9;
+  return Math.max(0, Math.min(1, parsed));
+}
 
 function buildEventPayload(eventType) {
   const ctx = complexMachine.getContext();
@@ -237,7 +262,7 @@ function buildEventPayload(eventType) {
         answer: scHumanInput && scHumanInput.value.trim()
           ? scHumanInput.value.trim()
           : "Worker isolates protect state transitions",
-        confidence: 0.9,
+        confidence: readConfidenceValue(),
       };
     case "VERIFICATION_PASSED":
       return {};
@@ -802,6 +827,16 @@ document.getElementById("try-3-btn")?.addEventListener("click", () => {
 });
 
 // --- Boot Initial State ---
+for (const codeBlock of document.querySelectorAll("pre.code-view > code")) {
+  if (
+    codeBlock.id !== "trace-cyclic" &&
+    codeBlock.id !== "trace-sc" &&
+    codeBlock.id !== "trace-bb" &&
+    codeBlock.id !== "wire-inspector-code"
+  ) {
+    highlightElement(codeBlock);
+  }
+}
 void detectBuiltInAi();
 executeSimpleLoop();
 renderStatechartDesk(null);

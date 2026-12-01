@@ -183,11 +183,33 @@ function applyDocumentSecurityHeaders(assetResponse: Response): Response {
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  headers.set("Cache-Control", "no-cache");
+  headers.delete("X-Frame-Options");
   return new Response(assetResponse.body, {
     status: assetResponse.status,
     statusText: assetResponse.statusText,
     headers,
   });
+}
+
+function applyNoCacheAssetHeaders(assetResponse: Response): Response {
+  const headers = new Headers(assetResponse.headers);
+  headers.set("Cache-Control", "no-cache");
+  headers.set("X-Content-Type-Options", "nosniff");
+  return new Response(assetResponse.body, {
+    status: assetResponse.status,
+    statusText: assetResponse.statusText,
+    headers,
+  });
+}
+
+function isNoCacheStaticAsset(pathname: string): boolean {
+  return (
+    pathname === "/styles.css" ||
+    pathname === "/app.js" ||
+    pathname === "/worker-actor.js" ||
+    pathname.startsWith("/lib/")
+  );
 }
 
 export default {
@@ -247,9 +269,20 @@ export default {
         });
       }
 
-      if (url.pathname === "/" && (request.method === "GET" || request.method === "HEAD")) {
+      if (
+        (url.pathname === "/" || url.pathname === "/index.html") &&
+        (request.method === "GET" || request.method === "HEAD")
+      ) {
         const assetResponse = await env.ASSETS.fetch(request);
         return applyDocumentSecurityHeaders(assetResponse);
+      }
+
+      if (
+        isNoCacheStaticAsset(url.pathname) &&
+        (request.method === "GET" || request.method === "HEAD")
+      ) {
+        const assetResponse = await env.ASSETS.fetch(request);
+        return applyNoCacheAssetHeaders(assetResponse);
       }
 
       return env.ASSETS.fetch(request);

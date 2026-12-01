@@ -23,6 +23,7 @@ export interface StatechartClaim {
   verified: boolean;
   confidence: number;
   turn: number;
+  clarifiedBy?: string;
 }
 
 export interface StatechartContext {

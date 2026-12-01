@@ -30,296 +30,38 @@
     <section class="hero">
       <h1>reactive-agent-machines</h1>
       <p class="hero-lead">
-        Empirical comparison of why cyclic <code>effect()</code> signal graphs with out-of-band <code>##STOP##</code> sentinels collapse under bidirectional <code>Agent &lt;-&gt; Human</code> loops, contrasted against explicit Statecharts with read-only UI signals and Tuple-Space Blackboards on a supervised Dedicated Web Worker actor pool.
+        Side-by-side experiment comparing cyclic <code>effect()</code> signal loops with out-of-band <code>##STOP##</code> sentinels against deterministic statechart reducers with read-only UI signals and fixed-point tuple-space blackboards running over supervised Dedicated Web Worker actors.
       </p>
     </section>
 
-    <section class="why-callout" aria-label="Why this lab exists and what it is useful for">
+    <section class="why-callout" aria-label="Problem statement and falsifiable hypothesis">
       <div class="why-callout-item">
-        <h2>Why this exists</h2>
+        <h2>The problem</h2>
         <p>
-          <code>@paulkinlan/reactive-agent</code> wired agents together through reactive signals and <code>effect()</code> callbacks. When an interviewer, human responder, and fact-checker form a cycle, signal writebacks re-trigger upstream effects, leak inner subscriptions, and bypass <code>##STOP##</code> substring checks.
+          Wiring bidirectional <code>Agent &lt;-&gt; Human &lt;-&gt; Verifier</code> workflows through shared mutable signals and <code>effect()</code> callbacks mixes data and control flow. Upstream writebacks cause ping-pong cycles, inner watchers leak subscriptions, and <code>##STOP##</code> substring checks fail under intermediate updates.
         </p>
       </div>
       <div class="why-callout-item">
-        <h2>What it is good for</h2>
+        <h2>Hypothesis</h2>
         <p>
-          Evaluating deterministic alternatives side-by-side: guarded statechart transition reducers with frozen read-only UI projections, monotonic blackboard predicates with revision dedupe, and supervised Dedicated Web Worker actors over <code>MessageChannel</code>.
+          Moving workflow control out of <code>effect()</code> signals into a pure <code>transition(state, event, ctx)</code> statechart or a revision-deduped tuple-space blackboard backed by Dedicated Web Worker actors eliminates runaway loops while keeping UI projection reactive and one-way.
         </p>
       </div>
       <div class="why-callout-item">
-        <h2>What to try first</h2>
+        <h2>Confirm vs. falsify</h2>
         <p>
-          Run the 3-turn comparison in <strong>Simple Tests</strong>, click <strong>Test Illegal Transition Guard</strong> to inject a premature publish mid-interview, then open <strong>Complex App Stress Test</strong> to drop claim confidence below <code>0.60</code> and inject a Worker actor crash.
+          <strong>Confirm:</strong> cyclic <code>effect()</code> hits the 8-tick guard cap and allows unguarded publishes, while statecharts block illegal/low-confidence transitions and Worker actors recover from crashes. <strong>Falsify:</strong> multi-step verification becomes too rigid in explicit FSM transitions versus tuple predicates.
         </p>
       </div>
     </section>
+
     <nav class="lab-jump-bar" aria-label="Quick section navigation">
-      <a class="jump-pill jump-pill-code" href="#developer-code">&lt;/&gt; Code &amp; Page Setup</a>
-      <a class="jump-pill jump-pill-demo" href="#live-demo">&#9654; Skip to Live Interactive Demo</a>
+      <a class="jump-pill jump-pill-demo" href="#live-demo">&#9654; Live Experiment</a>
+      <a class="jump-pill jump-pill-code" href="#developer-code">&lt;/&gt; How This Is Set Up</a>
+      <a class="jump-pill jump-pill-demo" href="#architecture">Architecture &amp; Tradeoffs</a>
     </nav>
-    <section id="developer-code" class="dev-blueprint" aria-label="Developer code and future of web development blueprint">
-      <div class="blueprint-header">
-        <span class="blueprint-eyebrow">Developer Code &amp; Future of Web Development</span>
-        <h2>What You Actually Write With This Pattern</h2>
-        <p class="blueprint-intro">
-          Wiring bidirectional <code>Agent &lt;-&gt; Human</code> loops through mutable signals and <code>effect()</code> writebacks produces cyclic re-triggers, leaked inner subscriptions, and fragile <code>##STOP##</code> string checks on the UI thread. Separating transition control into a pure finite-state reducer with frozen UI projection signals or a monotonic tuple-space blackboard backed by supervised Dedicated Web Worker actors eliminates cycle runaways.
-        </p>
-        <div class="blueprint-files" aria-label="Real implementation source files">
-          <span class="blueprint-files-label">Real source files:</span>
-          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/reactive-agent-machines/blob/main/public/index.html" target="_blank" rel="noopener noreferrer">public/index.html</a>
-          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/reactive-agent-machines/blob/main/public/lib/machines.js" target="_blank" rel="noopener noreferrer">public/lib/machines.js</a>
-          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/reactive-agent-machines/blob/main/public/worker-actor.js" target="_blank" rel="noopener noreferrer">public/worker-actor.js</a>
-          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/reactive-agent-machines/blob/main/public/app.js" target="_blank" rel="noopener noreferrer">public/app.js</a>
-          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/reactive-agent-machines/blob/main/src/worker.ts" target="_blank" rel="noopener noreferrer">src/worker.ts</a>
-        </div>
-      </div>
-      <div class="blueprint-compare">
-        <div class="blueprint-col">
-          <span class="blueprint-col-label blueprint-label-today">Today's pattern (the friction)</span>
-          <pre class="code-view blueprint-code" tabindex="0"><code>// Cyclic Agent &lt;-&gt; Human effect() ping-pong + ##STOP## sentinel
-effect(() =&gt; {
-  // Format drift or missing token bypasses string sentinel checks
-  if (agentDraft.value.includes("##STOP##")) return;
-  // Inner effect() leaks an uncleaned subscription every turn
-  effect(() =&gt; {
-    const check = verifyClaim(humanAnswer.value);
-    // Writeback re-triggers upstream interviewer on main thread
-    agentDraft.value = `${check.note} -&gt; clarify turn`;
-  });
-});</code></pre>
-        </div>
-        <div class="blueprint-col">
-          <span class="blueprint-col-label blueprint-label-future">With this pattern (what you author)</span>
-          <pre class="code-view blueprint-code" tabindex="0"><code>// Pure FSM reducer + frozen read-only derived UI projection signals
-const { nextState, nextCtx, valid, effects } = transition(state, event, ctx);
-const ui = deriveUiSignals(nextState, nextCtx); // Frozen: canSubmitHuman, canPublish
 
-// Or monotonic tuple predicates in a supervised Worker actor pool
-const match = matchTuplePattern(tuple, {
-  kind: "claim", confidenceLt: 0.6, escalationHandled: false,
-});
-const supervisor = createActorSupervisor({ poolSize: 2 });
-await supervisor.enqueue({ id: "task-1", kind: "verify_claim", payload });</code></pre>
-        </div>
-      </div>
-      <details class="blueprint-details blueprint-setup" open>
-        <summary>Complete Page Setup: Real Definition, HTML Markup &amp; Wiring</summary>
-        <p class="blueprint-setup-note">Full runtime setup: DOM mount targets in <code>public/index.html</code>, verbatim <code>ALLOWED_EVENTS_BY_STATE</code> and <code>BLACKBOARD_RULES</code> predicates from <code>public/lib/machines.js</code>, and <code>MessageChannel</code> Dedicated Worker + <code>worker-src 'self'</code> CSP wiring across <code>public/app.js</code>, <code>public/worker-actor.js</code>, and <code>src/worker.ts</code>.</p>
-        <pre class="code-view blueprint-code" tabindex="0"><code>&lt;!-- 1. Page HTML Setup (public/index.html) --&gt;
-&lt;input id="sc-human-input" type="text" value="Workers isolate actors over MessageChannel with explicit restart queues." /&gt;
-&lt;div id="sc-transition-buttons" class="button-row"&gt;&lt;/div&gt;
-&lt;dl class="signal-readout"&gt;
-  &lt;dd id="sig-active-state"&gt;idle&lt;/dd&gt;&lt;dd id="sig-can-human"&gt;false&lt;/dd&gt;&lt;dd id="sig-can-publish"&gt;false&lt;/dd&gt;
-&lt;/dl&gt;
-&lt;tbody id="bb-tuples-tbody"&gt;&lt;/tbody&gt;
-&lt;form id="escalation-form"&gt;&lt;input id="escalation-note" type="text" required /&gt;&lt;/form&gt;
-&lt;div id="actor-slots" class="actor-slots"&gt;&lt;/div&gt;
-&lt;script type="module" src="/app.js"&gt;&lt;/script&gt;
-
-// 2. Concrete Guard &amp; Blackboard Definitions (verbatim from public/lib/machines.js)
-const ALLOWED_EVENTS_BY_STATE = Object.freeze({
-  idle: ["START_INTERVIEW", "RESET"],
-  interviewing: ["ASK_HUMAN", "RESET"],
-  awaiting_human: ["SUBMIT_HUMAN_ANSWER", "RESET"],
-  fact_checking: ["VERIFICATION_PASSED", "NEEDS_CLARIFICATION", "RESET"],
-  revising: ["FINALIZE_DRAFT", "RESET"],
-  done: ["RESET"],
-});
-
-export const BLACKBOARD_RULES = Object.freeze([
-  {
-    id: "escalate-low-confidence",
-    agent: "EscalationRouter",
-    description: "Route claims with confidence &lt; 0.60 to human escalation",
-    when: { kind: "claim", confidenceLt: 0.6, escalationHandled: false },
-  },
-  {
-    id: "escalate-disputed-claim",
-    agent: "EscalationRouter",
-    description: "Route disputed claims to human escalation",
-    when: { kind: "claim", disputed: true, escalationHandled: false },
-  },
-  {
-    id: "apply-human-escalation",
-    agent: "Reconciler",
-    description: "Apply resolved human escalation back to referenced claim",
-    when: { kind: "escalation", resolved: true, applied: false },
-  },
-  {
-    id: "fact-check-claim",
-    agent: "FactChecker",
-    description: "Verify unverified, undisputed claims with confidence &gt;= 0.60",
-    when: { kind: "claim", verified: false, disputed: false, confidenceGte: 0.6 },
-  },
-  {
-    id: "publish-clean-draft",
-    agent: "Publisher",
-    description: "Publish draft once unresolvedFlags === 0 and claims exist",
-    when: { kind: "draft", unresolvedFlags: 0, published: false },
-  },
-]);
-
-// 3. Dedicated Worker + MessageChannel + CSP Setup (public/app.js + public/worker-actor.js + src/worker.ts)
-const supervisor = createActorSupervisor({ poolSize: 2, onUpdate: renderActorSnapshot });
-// Inside createActorSupervisor():
-const worker = new Worker("/worker-actor.js", { type: "module", name: actorId });
-const channel = new MessageChannel();
-worker.postMessage({ type: "INIT_PORT", actorId }, [channel.port2]);
-// public/worker-actor.js receives event.ports[0] and executes processActorTask(msg.task, boundActorId)
-// src/worker.ts emits strict CSP header permitting same-origin module workers + /api/agent-step:
-// "default-src 'self'; script-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self';"</code></pre>
-      </details>
-      <details class="blueprint-details">
-        <summary>Core Plumbing Required Today (Browser + Edge / Protocol Contract)</summary>
-        <pre class="code-view blueprint-code" tabindex="0"><code>// public/lib/machines.js — Pure guard check &amp; MessageChannel actor spawn
-const allowed = ALLOWED_EVENTS_BY_STATE[state] || [];
-if (!allowed.includes(eventType)) {
-  return { nextState: state, nextCtx: { ...safeCtx, illegalBlocked: safeCtx.illegalBlocked + 1 }, valid: false };
-}
-const channel = new MessageChannel();
-worker.postMessage({ type: "INIT_PORT", actorId }, [channel.port2]);
-
-// public/worker-actor.js — Dedicated Worker port loop isolating faults off main thread
-channelPort.onmessage = async (portEvent) =&gt; {
-  const msg = portEvent.data || {};
-  if (msg.type !== "RUN_TASK" || !msg.task) return;
-  const result = await processActorTask(msg.task, boundActorId);
-  channelPort.postMessage({ type: "TASK_RESULT", taskId: msg.task.id, result });
-};
-
-// src/worker.ts — Strict CSP permitting same-origin module workers + /api/agent-step
-// Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self'; object-src 'none';
-const stream = createNdjsonStream(payload, request.signal);</code></pre>
-      </details>
-      <div class="blueprint-shifts">
-        <div class="blueprint-shift-card">
-          <span class="blueprint-shift-label">What disappears</span>
-          <p>Out-of-band <code>##STOP##</code> substring sentinels, bidirectional signal writebacks inside <code>effect()</code>, leaked inner subscriptions, and uncaught agent faults crashing the main UI loop.</p>
-        </div>
-        <div class="blueprint-shift-card">
-          <span class="blueprint-shift-label">What becomes explicit</span>
-          <p>Allowed state-event transition guards, frozen read-only UI signal projections (<code>deriveUiSignals</code>), revision-deduped tuple predicates (<code>ruleId:tupleId:revN</code>), <code>MessageChannel</code> worker pools, and <code>worker-src 'self'</code> CSP boundaries.</p>
-        </div>
-        <div class="blueprint-shift-card">
-          <span class="blueprint-shift-label">Platform gaps remaining</span>
-          <p>Browsers have no built-in statechart coordinator, tuple-space blackboard, or actor supervisor; applications must build <code>MessageChannel</code> handshakes, crash-restart retry queues, and replayable event logs on top of Dedicated Web Workers.</p>
-        </div>
-      </div>
-    </section>
     <div id="live-demo" class="live-demo-anchor" tabindex="-1"></div>
-
-    <section class="section-block" aria-labelledby="concept-heading">
-      <h2 id="concept-heading" class="visually-hidden">Problem, Goal, and Mechanism</h2>
-      <div class="concept-grid">
-        <article class="concept-card">
-          <h3>1. The Problem</h3>
-          <p>
-            In a cyclic signal graph, an <code>effect()</code> cannot reject out-of-phase writes or separate control transitions from derived views. Inner watchers created inside callbacks accumulate as leaked subscriptions while <code>##STOP##</code> tokens are stripped or ignored by downstream agents.
-          </p>
-        </article>
-        <article class="concept-card">
-          <h3>2. The Goal</h3>
-          <p>
-            Decouple control progression from UI rendering and multi-agent execution: enforce explicit <code>(state, event, ctx)</code> transition guards, converge shared data through monotonic tuple predicates, and isolate agent execution faults inside Dedicated Web Workers.
-          </p>
-        </article>
-        <article class="concept-card">
-          <h3>3. How It Works</h3>
-          <p>
-            Both tabs run shared pure ESM machines (<code>/lib/machines.js</code>). Statecharts block invalid transitions and replay identically from event logs; blackboards dedupe by <code>(ruleId, tupleId, revision)</code> to fixed point; the supervisor restarts crashed workers over fresh <code>MessageChannel</code> ports.
-          </p>
-        </article>
-      </div>
-    </section>
-
-    <section class="section-block" aria-labelledby="arch-heading">
-      <h2 id="arch-heading">Runtime Boundary Architecture</h2>
-      <figure class="arch-figure">
-        <svg class="arch-svg" viewBox="0 0 920 315" role="img" aria-labelledby="arch-svg-title arch-svg-desc">
-          <title id="arch-svg-title">Comparison of Cyclic Effect Ping-Pong, Explicit Statechart Reducer, and Supervised Blackboard Worker Pool</title>
-          <desc id="arch-svg-desc">Three horizontal runtime pipelines showing cyclic effect overload hitting the 8-tick safety guard, deterministic statechart transitions feeding frozen read-only UI signals, and a tuple-space blackboard dispatching tasks to a MessageChannel Web Worker actor supervisor.</desc>
-          <defs>
-            <marker id="arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#57534e" />
-            </marker>
-            <marker id="arrow-danger" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#991b1b" />
-            </marker>
-          </defs>
-
-          <!-- Track 1: Cyclic effect() -->
-          <text x="16" y="26" class="svg-label">1. Cyclic effect() Graph (@paulkinlan/reactive-agent pattern)</text>
-          <rect x="16" y="38" width="165" height="46" rx="3" class="svg-box-danger" />
-          <text x="28" y="57" class="svg-label">Interviewer.effect</text>
-          <text x="28" y="73" class="svg-sub">reads topic, factChecker</text>
-
-          <rect x="236" y="38" width="165" height="46" rx="3" class="svg-box-danger" />
-          <text x="248" y="57" class="svg-label">Human.effect</text>
-          <text x="248" y="73" class="svg-sub">leaks watcher + ##STOP##</text>
-
-          <rect x="456" y="38" width="185" height="46" rx="3" class="svg-box-danger" />
-          <text x="468" y="57" class="svg-label">FactChecker.effect</text>
-          <text x="468" y="73" class="svg-sub">mutates upstream signal</text>
-
-          <rect x="698" y="38" width="206" height="46" rx="3" class="svg-box-neutral" />
-          <text x="710" y="57" class="svg-label">Safety Guard Abort</text>
-          <text x="710" y="73" class="svg-sub">ticks == 8 (guard_cap)</text>
-
-          <path d="M 181 61 L 234 61" class="svg-edge-danger" marker-end="url(#arrow-danger)" />
-          <path d="M 401 61 L 454 61" class="svg-edge-danger" marker-end="url(#arrow-danger)" />
-          <path d="M 641 61 L 696 61" class="svg-edge-danger" marker-end="url(#arrow-danger)" />
-          <path d="M 548 84 L 548 96 L 98 96 L 98 86" class="svg-edge-danger" marker-end="url(#arrow-danger)" />
-
-          <!-- Track 2: Statechart + UI Signals -->
-          <text x="16" y="132" class="svg-label">2. Explicit Statechart Reducer + Read-Only Derived UI Signals</text>
-          <rect x="16" y="144" width="205" height="48" rx="3" class="svg-box-accent" />
-          <text x="28" y="164" class="svg-label">transition(state, event, ctx)</text>
-          <text x="28" y="180" class="svg-sub">idle -&gt; ... -&gt; revising -&gt; done</text>
-
-          <rect x="274" y="144" width="185" height="48" rx="3" class="svg-box-neutral" />
-          <text x="286" y="164" class="svg-label">Guard &amp; Event Log</text>
-          <text x="286" y="180" class="svg-sub">blocks illegal; replayable</text>
-
-          <rect x="512" y="144" width="185" height="48" rx="3" class="svg-box-accent" />
-          <text x="524" y="164" class="svg-label">deriveUiSignals()</text>
-          <text x="524" y="180" class="svg-sub">Object.freeze() projection</text>
-
-          <rect x="748" y="144" width="156" height="48" rx="3" class="svg-box-neutral" />
-          <text x="760" y="164" class="svg-label">DOM View (1-way)</text>
-          <text x="760" y="180" class="svg-sub">zero signal writeback</text>
-
-          <path d="M 221 168 L 272 168" class="svg-edge" marker-end="url(#arrow-muted)" />
-          <path d="M 459 168 L 510 168" class="svg-edge" marker-end="url(#arrow-muted)" />
-          <path d="M 697 168 L 746 168" class="svg-edge" marker-end="url(#arrow-muted)" />
-
-          <!-- Track 3: Blackboard + Worker Actor Pool -->
-          <text x="16" y="226" class="svg-label">3. Tuple-Space Blackboard + Supervised Web Worker Actor Pool</text>
-          <rect x="16" y="238" width="205" height="52" rx="3" class="svg-box-teal" />
-          <text x="28" y="259" class="svg-label">Blackboard Tuple Space</text>
-          <text x="28" y="275" class="svg-sub">claim / escalation / draft</text>
-
-          <rect x="274" y="238" width="200" height="52" rx="3" class="svg-box-teal" />
-          <text x="286" y="259" class="svg-label">Pattern Predicates</text>
-          <text x="286" y="275" class="svg-sub">dedupe (rule, id, rev)</text>
-
-          <rect x="526" y="238" width="180" height="52" rx="3" class="svg-box-neutral" />
-          <text x="538" y="259" class="svg-label">Actor Supervisor</text>
-          <text x="538" y="275" class="svg-sub">queue + crash restart</text>
-
-          <rect x="752" y="238" width="152" height="52" rx="3" class="svg-box-teal" />
-          <text x="764" y="259" class="svg-label">Web Workers (x2)</text>
-          <text x="764" y="275" class="svg-sub">MessageChannel ports</text>
-
-          <path d="M 221 264 L 272 264" class="svg-edge" marker-end="url(#arrow-muted)" />
-          <path d="M 474 264 L 524 264" class="svg-edge" marker-end="url(#arrow-muted)" />
-          <path d="M 706 264 L 750 264" class="svg-edge" marker-end="url(#arrow-muted)" />
-        </svg>
-        <figcaption>
-          Figure 1: Data and control flow boundaries across cyclic signal graphs (top), guarded statecharts with one-way UI projections (middle), and fixed-point blackboards backed by supervised Dedicated Web Worker actors (bottom).
-        </figcaption>
-      </figure>
-    </section>
 
     <section class="try-bar" aria-labelledby="try-heading">
       <div class="try-bar-header">
@@ -435,7 +177,7 @@ const stream = createNdjsonStream(payload, request.signal);</code></pre>
                 <h3>Cyclic <code>effect()</code></h3>
                 <span class="badge badge-danger" id="badge-cyclic">idle</span>
               </div>
-              <pre tabindex="0" class="code-view"><code id="trace-cyclic">Awaiting run...</code></pre>
+              <pre tabindex="0" class="code-view"><code id="trace-cyclic" data-lang="wire">Awaiting run...</code></pre>
             </article>
 
             <article class="trace-card">
@@ -443,7 +185,7 @@ const stream = createNdjsonStream(payload, request.signal);</code></pre>
                 <h3>Statechart + Signals</h3>
                 <span class="badge badge-ok" id="badge-sc">idle</span>
               </div>
-              <pre tabindex="0" class="code-view"><code id="trace-sc">Awaiting run...</code></pre>
+              <pre tabindex="0" class="code-view"><code id="trace-sc" data-lang="wire">Awaiting run...</code></pre>
             </article>
 
             <article class="trace-card">
@@ -451,7 +193,7 @@ const stream = createNdjsonStream(payload, request.signal);</code></pre>
                 <h3>Blackboard Pattern Rules</h3>
                 <span class="badge badge-ok" id="badge-bb">idle</span>
               </div>
-              <pre tabindex="0" class="code-view"><code id="trace-bb">Awaiting run...</code></pre>
+              <pre tabindex="0" class="code-view"><code id="trace-bb" data-lang="wire">Awaiting run...</code></pre>
             </article>
           </div>
         </div>
@@ -512,15 +254,22 @@ const stream = createNdjsonStream(payload, request.signal);</code></pre>
 
             <div class="field-row">
               <div class="field-group">
-                <label for="sc-human-input">Human Response Payload (used by <code>SUBMIT_HUMAN_ANSWER</code>)</label>
+                <label for="sc-human-input">Human Response Payload (<code>SUBMIT_HUMAN_ANSWER</code>)</label>
                 <input id="sc-human-input" type="text" value="Workers isolate actors over MessageChannel with explicit restart queues.">
+              </div>
+              <div class="field-group field-group-narrow">
+                <label for="sc-confidence-input">Claim Confidence (0–1)</label>
+                <div class="inline-input-pair">
+                  <input id="sc-confidence-input" type="number" min="0" max="1" step="0.05" value="0.90">
+                  <button type="button" id="sc-low-conf-btn">0.42</button>
+                </div>
               </div>
             </div>
 
             <div id="sc-transition-buttons" class="button-row" aria-label="Statechart event dispatchers"></div>
 
             <div id="sc-feedback-banner" class="status-banner">
-              Select a valid transition event or click a dashed illegal event button to verify guard enforcement.
+              Select a valid transition event or click a dashed illegal event button to verify guard enforcement. Submit confidence &lt; 0.60 to test clarification gating.
             </div>
 
             <dl class="signal-readout" aria-label="Frozen read-only UI signal projection">
@@ -652,14 +401,14 @@ const stream = createNdjsonStream(payload, request.signal);</code></pre>
           <details class="wire-details" name="wire" open>
             <summary>Code &amp; HTTP Wire Inspector</summary>
             <div class="wire-body">
-              <pre tabindex="0" class="code-view"><code id="wire-inspector-code">Initializing wire inspector...</code></pre>
+              <pre tabindex="0" class="code-view"><code id="wire-inspector-code" data-lang="json">Initializing wire inspector...</code></pre>
             </div>
           </details>
 
           <details class="wire-details" name="wire">
             <summary>Machine Contracts &amp; Invariants Reference</summary>
             <div class="wire-body">
-              <pre tabindex="0" class="code-view"><code>// Statechart Pure Reducer Contract
+              <pre tabindex="0" class="code-view"><code data-lang="js">// Statechart Pure Reducer Contract
 transition(state, event, ctx) =&gt; { nextState, nextCtx, valid, reason, effects }
 deriveUiSignals(state, ctx) =&gt; Object.freeze({ activeState, allowedEvents, canSubmitHuman, canPublish, ... })
 
@@ -673,42 +422,300 @@ port1.postMessage({ type: "RUN_TASK", task })</code></pre>
             </div>
           </details>
         </section>
+      </section>
+    </section>
 
-        <!-- Scaling vs Breaking Panel -->
-        <section class="panel-box" aria-labelledby="scaling-heading">
-          <div class="panel-header">
-            <h3 id="scaling-heading">Where This Model Scales vs. Where It Breaks</h3>
-          </div>
-          <div class="scaling-grid">
-            <article class="scaling-card">
-              <h3>Cyclic <code>effect()</code></h3>
-              <dl>
-                <dt>Where it scales</dt>
-                <dd>Acyclic DAGs where derived read-only values propagate forward without feeding back into upstream inputs.</dd>
-                <dt>Where it breaks</dt>
-                <dd>Bidirectional <code>Agent &lt;-&gt; Human</code> cycles, dynamic inner effects without cleanup disposers, and out-of-band string sentinels like <code>##STOP##</code>.</dd>
-              </dl>
-            </article>
-            <article class="scaling-card">
-              <h3>Statechart + Signals</h3>
-              <dl>
-                <dt>Where it scales</dt>
-                <dd>Single-coordinator workflows needing strict phase invariants, audit logs, deterministic replay, and one-way UI bindings.</dd>
-                <dt>Where it breaks</dt>
-                <dd>Combinatorial state explosion when dozens of independent claims or autonomous agents run concurrently without shared serialization.</dd>
-              </dl>
-            </article>
-            <article class="scaling-card">
-              <h3>Blackboard + Worker Actors</h3>
-              <dl>
-                <dt>Where it scales</dt>
-                <dd>Decoupled multi-agent pipelines reacting to declarative tuple predicates with worker-thread crash isolation and queue recovery.</dd>
-                <dt>Where it breaks</dt>
-                <dd>Non-monotonic rules that toggle tuple fields back and forth without revision dedupe, risking livelock until max-step caps intervene.</dd>
-              </dl>
-            </article>
-          </div>
-        </section>
+    <section id="developer-code" class="dev-blueprint" aria-label="How this lab is set up in code">
+      <div class="blueprint-header">
+        <span class="blueprint-eyebrow">How This Is Set Up</span>
+        <h2>Code Contracts &amp; Runtime Wiring</h2>
+        <p class="blueprint-intro">
+          Both gears execute the same pure ESM module (<code>public/lib/machines.js</code>) shared across the main document, Dedicated Web Workers (<code>public/worker-actor.js</code>), and Node tests. Below is the exact contrast between cyclic <code>effect()</code> writebacks and the guarded statechart / blackboard / actor-pool implementations running above.
+        </p>
+        <div class="blueprint-files" aria-label="Implementation source files">
+          <span class="blueprint-files-label">Source files:</span>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/reactive-agent-machines/blob/main/public/index.html" target="_blank" rel="noopener noreferrer">public/index.html</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/reactive-agent-machines/blob/main/public/lib/machines.js" target="_blank" rel="noopener noreferrer">public/lib/machines.js</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/reactive-agent-machines/blob/main/public/worker-actor.js" target="_blank" rel="noopener noreferrer">public/worker-actor.js</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/reactive-agent-machines/blob/main/public/app.js" target="_blank" rel="noopener noreferrer">public/app.js</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/reactive-agent-machines/blob/main/src/worker.ts" target="_blank" rel="noopener noreferrer">src/worker.ts</a>
+        </div>
+      </div>
+
+      <div class="blueprint-compare">
+        <div class="blueprint-col">
+          <span class="blueprint-col-label blueprint-label-today">Cyclic effect() (the failure mode)</span>
+          <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// Cyclic Agent &lt;-&gt; Human effect() ping-pong + ##STOP## sentinel
+effect(() =&gt; {
+  // Format drift or intermediate writes bypass string sentinel checks
+  if (agentDraft.value.includes("##STOP##")) return;
+  // Inner effect() leaks an uncleaned subscription every turn
+  effect(() =&gt; {
+    const check = verifyClaim(humanAnswer.value);
+    // Writeback re-triggers upstream interviewer on the main thread
+    agentDraft.value = `${check.note} -&gt; clarify turn`;
+  });
+});</code></pre>
+        </div>
+        <div class="blueprint-col">
+          <span class="blueprint-col-label blueprint-label-future">Guarded reducer / blackboard + Worker actors</span>
+          <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// Pure FSM reducer + frozen read-only derived UI projection signals
+const { nextState, nextCtx, valid, effects } = transition(state, event, ctx);
+const ui = deriveUiSignals(nextState, nextCtx); // Frozen: canSubmitHuman, canPublish
+
+// Or monotonic tuple predicates in a supervised Worker actor pool
+const match = matchTuplePattern(tuple, {
+  kind: "claim", confidenceLt: 0.6, escalationHandled: false,
+});
+const supervisor = createActorSupervisor({ poolSize: 2 });
+await supervisor.submitTask({ id: "task-1", role: "fact_checker", topic: "verify_claim" });</code></pre>
+        </div>
+      </div>
+
+      <details class="blueprint-details blueprint-setup" open>
+        <summary>Complete Page Setup: Guards, Blackboard Rules &amp; Worker Supervision</summary>
+        <p class="blueprint-setup-note">Exact definitions from <code>public/lib/machines.js</code>, <code>public/worker-actor.js</code>, and <code>src/worker.ts</code> wired to the controls above.</p>
+        <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">&lt;!-- 1. Page HTML Setup (public/index.html) --&gt;
+&lt;input id="sc-human-input" type="text" value="Workers isolate actors over MessageChannel with explicit restart queues." /&gt;
+&lt;input id="sc-confidence-input" type="number" min="0" max="1" step="0.05" value="0.90" /&gt;
+&lt;div id="sc-transition-buttons" class="button-row"&gt;&lt;/div&gt;
+&lt;dl class="signal-readout"&gt;
+  &lt;dd id="sig-active-state"&gt;idle&lt;/dd&gt;&lt;dd id="sig-can-human"&gt;false&lt;/dd&gt;&lt;dd id="sig-can-publish"&gt;false&lt;/dd&gt;
+&lt;/dl&gt;
+&lt;tbody id="bb-tuples-tbody"&gt;&lt;/tbody&gt;
+&lt;form id="escalation-form"&gt;&lt;input id="escalation-note" type="text" required /&gt;&lt;/form&gt;
+&lt;div id="actor-slots" class="actor-slots"&gt;&lt;/div&gt;
+&lt;script type="module" src="/app.js"&gt;&lt;/script&gt;
+
+// 2. Guard Table &amp; Blackboard Rules (public/lib/machines.js)
+const ALLOWED_EVENTS_BY_STATE = Object.freeze({
+  idle: ["START_INTERVIEW", "RESET"],
+  interviewing: ["ASK_HUMAN", "RESET"],
+  awaiting_human: ["SUBMIT_HUMAN_ANSWER", "RESET"],
+  fact_checking: ["VERIFICATION_PASSED", "NEEDS_CLARIFICATION", "RESET"],
+  revising: ["FINALIZE_DRAFT", "RESET"],
+  done: ["RESET"],
+});
+
+export const BLACKBOARD_RULES = Object.freeze([
+  {
+    id: "escalate-low-confidence",
+    agent: "EscalationRouter",
+    when: { kind: "claim", confidenceLt: 0.6, escalationHandled: false },
+  },
+  {
+    id: "escalate-disputed-claim",
+    agent: "EscalationRouter",
+    when: { kind: "claim", disputed: true, escalationHandled: false },
+  },
+  {
+    id: "apply-human-escalation",
+    agent: "Reconciler",
+    when: { kind: "escalation", resolved: true, applied: false },
+  },
+  {
+    id: "fact-check-claim",
+    agent: "FactChecker",
+    when: { kind: "claim", verified: false, disputed: false, confidenceGte: 0.6 },
+  },
+  {
+    id: "publish-clean-draft",
+    agent: "Publisher",
+    when: { kind: "draft", unresolvedFlags: 0, published: false },
+  },
+]);
+
+// 3. Dedicated Worker + MessageChannel + CSP Setup (public/app.js + public/worker-actor.js + src/worker.ts)
+const supervisor = createActorSupervisor({ poolSize: 2, onUpdate: renderActorSnapshot });
+// Inside createActorSupervisor():
+const worker = new Worker("/worker-actor.js", { type: "module", name: actorId });
+const channel = new MessageChannel();
+worker.postMessage({ type: "INIT_PORT", actorId }, [channel.port2]);</code></pre>
+      </details>
+
+      <details class="blueprint-details">
+        <summary>Worker Actor Port Loop &amp; Edge NDJSON Contract</summary>
+        <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// public/lib/machines.js — Pure guard check
+const allowed = ALLOWED_EVENTS_BY_STATE[state] || [];
+if (!allowed.includes(eventType)) {
+  return { nextState: state, nextCtx: { ...safeCtx, illegalBlocked: safeCtx.illegalBlocked + 1 }, valid: false };
+}
+
+// public/worker-actor.js — Dedicated Worker port loop isolating faults off main thread
+channelPort.onmessage = async (portEvent) =&gt; {
+  const msg = portEvent.data || {};
+  if (msg.type !== "RUN_TASK" || !msg.task) return;
+  try {
+    const result = await processActorTask(msg.task, boundActorId);
+    channelPort.postMessage({ type: "TASK_RESULT", taskId: msg.task.id, result });
+  } catch (err) {
+    channelPort.postMessage({ type: "ACTOR_FAULT", taskId: msg.task.id, error: String(err) });
+  }
+};
+
+// src/worker.ts — Strict CSP permitting same-origin module workers + /api/agent-step NDJSON stream
+// Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self'; frame-ancestors 'self' https://aifoc.us https://*.aifoc.us ...
+const stream = createNdjsonStream(payload, request.signal);</code></pre>
+      </details>
+
+      <div class="blueprint-shifts">
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">What disappears</span>
+          <p>Out-of-band <code>##STOP##</code> substring sentinels, bidirectional signal writebacks inside <code>effect()</code>, leaked inner subscriptions, and uncaught agent faults crashing the main UI loop.</p>
+        </div>
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">What becomes explicit</span>
+          <p>Allowed state-event transition guards, frozen read-only UI signal projections (<code>deriveUiSignals</code>), revision-deduped tuple predicates (<code>ruleId:tupleId:revN</code>), <code>MessageChannel</code> worker pools, and <code>worker-src 'self'</code> CSP boundaries.</p>
+        </div>
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">Platform gaps remaining</span>
+          <p>Browsers have no built-in statechart coordinator, tuple-space blackboard, or actor supervisor; applications must build <code>MessageChannel</code> handshakes, crash-restart retry queues, and replayable event logs on top of Dedicated Web Workers.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture" class="section-block" aria-labelledby="arch-heading">
+      <h2 id="arch-heading">Runtime Boundary Architecture &amp; Tradeoffs</h2>
+
+      <div class="concept-grid">
+        <article class="concept-card">
+          <h3>1. Cyclic <code>effect()</code> Graph</h3>
+          <p>
+            Subscribes effects to shared mutable signals without phase guards. Inner watchers created during callbacks accumulate as leaked subscriptions while downstream writebacks bypass <code>##STOP##</code> string checks.
+          </p>
+        </article>
+        <article class="concept-card">
+          <h3>2. Statechart + Read-Only Signals</h3>
+          <p>
+            Separates transitions into a pure <code>transition(state, event, ctx)</code> reducer. UI reads a frozen <code>deriveUiSignals()</code> projection and cannot write back into state transitions; every dispatch is logged for deterministic replay.
+          </p>
+        </article>
+        <article class="concept-card">
+          <h3>3. Blackboard + Worker Actors</h3>
+          <p>
+            Evaluates monotonic tuple predicates with <code>(ruleId, tupleId, revision)</code> deduplication to fixed point, while a <code>MessageChannel</code> supervisor isolates task execution and restarts crashed Dedicated Web Workers.
+          </p>
+        </article>
+      </div>
+
+      <figure class="arch-figure">
+        <svg class="arch-svg" viewBox="0 0 920 315" role="img" aria-labelledby="arch-svg-title arch-svg-desc">
+          <title id="arch-svg-title">Comparison of Cyclic Effect Ping-Pong, Explicit Statechart Reducer, and Supervised Blackboard Worker Pool</title>
+          <desc id="arch-svg-desc">Three horizontal runtime pipelines showing cyclic effect overload hitting the 8-tick safety guard, deterministic statechart transitions feeding frozen read-only UI signals, and a tuple-space blackboard dispatching tasks to a MessageChannel Web Worker actor supervisor.</desc>
+          <defs>
+            <marker id="arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#57534e" />
+            </marker>
+            <marker id="arrow-danger" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#991b1b" />
+            </marker>
+          </defs>
+
+          <!-- Track 1: Cyclic effect() -->
+          <text x="16" y="26" class="svg-label">1. Cyclic effect() Graph (@paulkinlan/reactive-agent pattern)</text>
+          <rect x="16" y="38" width="165" height="46" rx="3" class="svg-box-danger" />
+          <text x="28" y="57" class="svg-label">Interviewer.effect</text>
+          <text x="28" y="73" class="svg-sub">reads topic, factChecker</text>
+
+          <rect x="236" y="38" width="165" height="46" rx="3" class="svg-box-danger" />
+          <text x="248" y="57" class="svg-label">Human.effect</text>
+          <text x="248" y="73" class="svg-sub">leaks watcher + ##STOP##</text>
+
+          <rect x="456" y="38" width="185" height="46" rx="3" class="svg-box-danger" />
+          <text x="468" y="57" class="svg-label">FactChecker.effect</text>
+          <text x="468" y="73" class="svg-sub">mutates upstream signal</text>
+
+          <rect x="698" y="38" width="206" height="46" rx="3" class="svg-box-neutral" />
+          <text x="710" y="57" class="svg-label">Safety Guard Abort</text>
+          <text x="710" y="73" class="svg-sub">ticks == 8 (guard_cap)</text>
+
+          <path d="M 181 61 L 234 61" class="svg-edge-danger" marker-end="url(#arrow-danger)" />
+          <path d="M 401 61 L 454 61" class="svg-edge-danger" marker-end="url(#arrow-danger)" />
+          <path d="M 641 61 L 696 61" class="svg-edge-danger" marker-end="url(#arrow-danger)" />
+          <path d="M 548 84 L 548 96 L 98 96 L 98 86" class="svg-edge-danger" marker-end="url(#arrow-danger)" />
+
+          <!-- Track 2: Statechart + UI Signals -->
+          <text x="16" y="132" class="svg-label">2. Explicit Statechart Reducer + Read-Only Derived UI Signals</text>
+          <rect x="16" y="144" width="205" height="48" rx="3" class="svg-box-accent" />
+          <text x="28" y="164" class="svg-label">transition(state, event, ctx)</text>
+          <text x="28" y="180" class="svg-sub">idle -&gt; ... -&gt; revising -&gt; done</text>
+
+          <rect x="274" y="144" width="185" height="48" rx="3" class="svg-box-neutral" />
+          <text x="286" y="164" class="svg-label">Guard &amp; Event Log</text>
+          <text x="286" y="180" class="svg-sub">blocks illegal; replayable</text>
+
+          <rect x="512" y="144" width="185" height="48" rx="3" class="svg-box-accent" />
+          <text x="524" y="164" class="svg-label">deriveUiSignals()</text>
+          <text x="524" y="180" class="svg-sub">Object.freeze() projection</text>
+
+          <rect x="748" y="144" width="156" height="48" rx="3" class="svg-box-neutral" />
+          <text x="760" y="164" class="svg-label">DOM View (1-way)</text>
+          <text x="760" y="180" class="svg-sub">zero signal writeback</text>
+
+          <path d="M 221 168 L 272 168" class="svg-edge" marker-end="url(#arrow-muted)" />
+          <path d="M 459 168 L 510 168" class="svg-edge" marker-end="url(#arrow-muted)" />
+          <path d="M 697 168 L 746 168" class="svg-edge" marker-end="url(#arrow-muted)" />
+
+          <!-- Track 3: Blackboard + Worker Actor Pool -->
+          <text x="16" y="226" class="svg-label">3. Tuple-Space Blackboard + Supervised Web Worker Actor Pool</text>
+          <rect x="16" y="238" width="205" height="52" rx="3" class="svg-box-teal" />
+          <text x="28" y="259" class="svg-label">Blackboard Tuple Space</text>
+          <text x="28" y="275" class="svg-sub">claim / escalation / draft</text>
+
+          <rect x="274" y="238" width="200" height="52" rx="3" class="svg-box-teal" />
+          <text x="286" y="259" class="svg-label">Pattern Predicates</text>
+          <text x="286" y="275" class="svg-sub">dedupe (rule, id, rev)</text>
+
+          <rect x="526" y="238" width="180" height="52" rx="3" class="svg-box-neutral" />
+          <text x="538" y="259" class="svg-label">Actor Supervisor</text>
+          <text x="538" y="275" class="svg-sub">queue + crash restart</text>
+
+          <rect x="752" y="238" width="152" height="52" rx="3" class="svg-box-teal" />
+          <text x="764" y="259" class="svg-label">Web Workers (x2)</text>
+          <text x="764" y="275" class="svg-sub">MessageChannel ports</text>
+
+          <path d="M 221 264 L 272 264" class="svg-edge" marker-end="url(#arrow-muted)" />
+          <path d="M 474 264 L 524 264" class="svg-edge" marker-end="url(#arrow-muted)" />
+          <path d="M 706 264 L 750 264" class="svg-edge" marker-end="url(#arrow-muted)" />
+        </svg>
+        <figcaption>
+          Figure 1: Data and control flow boundaries across cyclic signal graphs (top), guarded statecharts with one-way UI projections (middle), and fixed-point blackboards backed by supervised Dedicated Web Worker actors (bottom).
+        </figcaption>
+      </figure>
+
+      <section class="panel-box" aria-labelledby="scaling-heading">
+        <div class="panel-header">
+          <h3 id="scaling-heading">Where Each Model Scales vs. Where It Breaks</h3>
+        </div>
+        <div class="scaling-grid">
+          <article class="scaling-card">
+            <h3>Cyclic <code>effect()</code></h3>
+            <dl>
+              <dt>Where it scales</dt>
+              <dd>Acyclic DAGs where derived read-only values propagate forward without feeding back into upstream inputs.</dd>
+              <dt>Where it breaks</dt>
+              <dd>Bidirectional <code>Agent &lt;-&gt; Human</code> cycles, dynamic inner effects without cleanup disposers, and out-of-band string sentinels like <code>##STOP##</code>.</dd>
+            </dl>
+          </article>
+          <article class="scaling-card">
+            <h3>Statechart + Signals</h3>
+            <dl>
+              <dt>Where it scales</dt>
+              <dd>Single-coordinator workflows needing strict phase invariants, audit logs, deterministic replay, and one-way UI bindings.</dd>
+              <dt>Where it breaks</dt>
+              <dd>Combinatorial state explosion when dozens of independent claims or concurrent worker tasks run in parallel without shared serialization.</dd>
+            </dl>
+          </article>
+          <article class="scaling-card">
+            <h3>Blackboard + Worker Actors</h3>
+            <dl>
+              <dt>Where it scales</dt>
+              <dd>Decoupled multi-agent pipelines reacting to declarative tuple predicates with worker-thread crash isolation and queue recovery.</dd>
+              <dt>Where it breaks</dt>
+              <dd>Non-monotonic rules that toggle tuple fields back and forth without revision dedupe, risking livelock until max-step caps intervene.</dd>
+            </dl>
+          </article>
+        </div>
       </section>
     </section>
 

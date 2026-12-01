@@ -165,8 +165,15 @@ export function transition(state, event, ctx = createInitialStatechartContext())
       }
       const confidence = typeof payload.confidence === "number" ? payload.confidence : 0.88;
       const claimId = `claim-${safeCtx.claims.length + 1}`;
+      const priorClaims = confidence >= 0.6
+        ? safeCtx.claims.map((c) =>
+            !c.verified && c.confidence < 0.6 && !c.clarifiedBy
+              ? { ...c, clarifiedBy: claimId }
+              : c
+          )
+        : safeCtx.claims;
       const nextClaims = [
-        ...safeCtx.claims,
+        ...priorClaims,
         {
           id: claimId,
           text: answer,
@@ -221,7 +228,9 @@ export function transition(state, event, ctx = createInitialStatechartContext())
           effects: [],
         };
       }
-      const hasLowConfidence = safeCtx.claims.some((c) => c.confidence < 0.6) && payload.override !== true;
+      const hasLowConfidence =
+        safeCtx.claims.some((c) => c.confidence < 0.6 && !c.clarifiedBy) &&
+        payload.override !== true;
       if (hasLowConfidence) {
         return {
           nextState: state,
