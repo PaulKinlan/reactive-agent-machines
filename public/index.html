@@ -16,10 +16,10 @@
     <div class="topbar-inner">
       <nav aria-label="Primary">
         <ul class="nav-list">
-          <li><a href="https://aifoc.us/projects/">aifoc.us / projects</a></li>
-          <li><a href="https://aifoc.us/agent-do-my-agent-loop/">Essay: agent-do loop</a></li>
-          <li><a href="https://github.com/PaulKinlan/reactive-agent-machines">GitHub: reactive-agent-machines</a></li>
-          <li><a href="https://github.com/PaulKinlan/reactive-agent">Baseline: @paulkinlan/reactive-agent</a></li>
+          <li><a href="https://aifoc.us/projects/" target="_blank" rel="noopener noreferrer">aifoc.us / projects</a></li>
+          <li><a href="https://aifoc.us/agent-do-my-agent-loop/" target="_blank" rel="noopener noreferrer">Essay: agent-do loop</a></li>
+          <li><a href="https://github.com/PaulKinlan/reactive-agent-machines" target="_blank" rel="noopener noreferrer">GitHub: reactive-agent-machines</a></li>
+          <li><a href="https://github.com/PaulKinlan/reactive-agent" target="_blank" rel="noopener noreferrer">Baseline: @paulkinlan/reactive-agent</a></li>
         </ul>
       </nav>
       <span class="topbar-tag">CSP: worker-src 'self' &middot; MessageChannel Actors</span>
@@ -30,27 +30,40 @@
     <section class="hero">
       <h1>reactive-agent-machines</h1>
       <p class="hero-lead">
-        Side-by-side experiment comparing cyclic <code>effect()</code> signal loops with out-of-band <code>##STOP##</code> sentinels against deterministic statechart reducers with read-only UI signals and fixed-point tuple-space blackboards running over supervised Dedicated Web Worker actors.
+        Compare three ways to coordinate multi-step AI workflows in the browser: cyclic <code>effect()</code> loops
+        relying on <code>##STOP##</code> text markers, an explicit
+        <a href="https://statecharts.dev/" target="_blank" rel="noopener noreferrer">Statechart</a> reducer with
+        read-only UI signals, and a rule-driven
+        <a href="https://en.wikipedia.org/wiki/Blackboard_system" target="_blank" rel="noopener noreferrer">Blackboard</a>
+        (shared fact table) running inside supervised
+        <a href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Using_web_workers" target="_blank" rel="noopener noreferrer">Dedicated Web Workers</a>
+        over <a href="https://developer.mozilla.org/en-US/docs/Web/API/MessageChannel" target="_blank" rel="noopener noreferrer"><code>MessageChannel</code></a>.
       </p>
     </section>
 
-    <section class="why-callout" aria-label="Problem statement and falsifiable hypothesis">
+    <section class="why-callout" aria-label="Why this matters, what it opens up, and how the tests work">
       <div class="why-callout-item">
-        <h2>The problem</h2>
+        <h2>Why This Matters</h2>
         <p>
-          Wiring bidirectional <code>Agent &lt;-&gt; Human &lt;-&gt; Verifier</code> workflows through shared mutable signals and <code>effect()</code> callbacks mixes data and control flow. Upstream writebacks cause ping-pong cycles, inner watchers leak subscriptions, and <code>##STOP##</code> substring checks fail under intermediate updates.
+          Connecting an interviewer, human reviewer, and fact-checker through shared mutable signals mixes workflow
+          control with data values. Late async writebacks overwrite <code>##STOP##</code> markers, trigger runaway
+          ping-pong loops, leak inner listeners, and allow unverified drafts to publish.
         </p>
       </div>
       <div class="why-callout-item">
-        <h2>Hypothesis</h2>
+        <h2>What This Opens Up</h2>
         <p>
-          Moving workflow control out of <code>effect()</code> signals into a pure <code>transition(state, event, ctx)</code> statechart or a revision-deduped tuple-space blackboard backed by Dedicated Web Worker actors eliminates runaway loops while keeping UI projection reactive and one-way.
+          Multi-step browser agents with hard phase guards (no premature publishing or low-confidence slips),
+          one-way reactive UIs that cannot accidentally loop back into agent state, deterministic audit-log replay,
+          and isolated Web Worker actors that restart after crashes.
         </p>
       </div>
       <div class="why-callout-item">
-        <h2>Confirm vs. falsify</h2>
+        <h2>How The Tests Work</h2>
         <p>
-          <strong>Confirm:</strong> cyclic <code>effect()</code> hits the 8-tick guard cap and allows unguarded publishes, while statecharts block illegal/low-confidence transitions and Worker actors recover from crashes. <strong>Falsify:</strong> multi-step verification becomes too rigid in explicit FSM transitions versus tuple predicates.
+          Tab 1 runs an identical 3-turn interview workload across all three engines and injects an illegal premature
+          publish. Tab 2 lets you drive the 6-state editorial machine manually, test confidence gates (&lt; 0.60),
+          fire Blackboard rules across 2 Dedicated Workers, crash a worker mid-rule, and replay the event log.
         </p>
       </div>
     </section>
@@ -68,10 +81,11 @@
         <h2 id="try-heading">3 Things To Try</h2>
         <span class="badge" id="active-gear-badge">Gear 1: Simple Tests</span>
       </div>
+      <p class="small-note">Compare loop termination, phase guards, and worker crash recovery with one click.</p>
       <div class="button-row">
-        <button type="button" class="btn-primary" id="try-1-btn">1. Run 3-Turn Comparison Loop</button>
-        <button type="button" id="try-2-btn">2. Test Illegal Transition Guard</button>
-        <button type="button" class="btn-teal" id="try-3-btn">3. Stress Blackboard &amp; Crash Worker Actor</button>
+        <button type="button" class="btn-primary" id="try-1-btn">1. Compare 3-Turn Loop (All 3 Engines)</button>
+        <button type="button" id="try-2-btn">2. Inject Premature Publish (Test Guards)</button>
+        <button type="button" class="btn-teal" id="try-3-btn">3. Run Blackboard Rules &amp; Crash Worker</button>
       </div>
     </section>
 
@@ -101,10 +115,10 @@
       <h2 id="workbench-heading" class="visually-hidden">Interactive Verification Workbench</h2>
       <div role="tablist" aria-label="Interactive lab gears" class="tab-bar">
         <button type="button" role="tab" class="tab-btn" id="tab-simple" aria-selected="true" aria-controls="panel-simple">
-          Simple Tests
+          1. Side-by-Side Loop &amp; Guard Comparison
         </button>
         <button type="button" role="tab" class="tab-btn" id="tab-complex" aria-selected="false" aria-controls="panel-complex" tabindex="-1">
-          Complex App Stress Test
+          2. Live Statechart, Blackboard &amp; Worker Pool
         </button>
       </div>
 
@@ -112,13 +126,16 @@
       <section role="tabpanel" id="panel-simple" aria-labelledby="tab-simple" class="tab-panel">
         <div class="panel-box">
           <div class="panel-header">
-            <h3>3-Turn Interviewer &lt;-&gt; Human &lt;-&gt; Fact-Checker Comparison</h3>
+            <div>
+              <h3>3-Turn Interviewer &lt;-&gt; Human &lt;-&gt; Fact-Checker Comparison</h3>
+              <p class="small-note">Runs the same 3-turn workflow across cyclic <code>effect()</code>, a guarded Statechart, and a rule-matching Blackboard to compare ticks, leaked listeners, and blocked transitions.</p>
+            </div>
             <div class="button-row">
               <button type="button" class="btn-primary" id="simple-run-btn">Run 3-Turn Loop (All 3 Engines)</button>
-              <button type="button" id="simple-guard-btn">Test Illegal Transition Guard</button>
+              <button type="button" id="simple-guard-btn">Inject Premature Publish (Guard Test)</button>
               <button type="button" id="simple-sentinel-btn">Toggle ##STOP## Sentinel: ON</button>
               <button type="button" id="simple-race-btn">Async FactChecker Race: ON</button>
-              <button type="button" id="simple-reset-btn">Reset Simple Tests</button>
+              <button type="button" id="simple-reset-btn">Reset</button>
             </div>
           </div>
 
@@ -206,7 +223,10 @@
           <!-- Sub-panel A: Live Interactive SVG Statechart -->
           <section class="panel-box" aria-labelledby="sc-desk-heading">
             <div class="panel-header">
-              <h3 id="sc-desk-heading">Multi-Agent Editorial Desk: Statechart + Read-Only Signals</h3>
+              <div>
+                <h3 id="sc-desk-heading">Editorial Desk: Statechart + Read-Only UI Signals</h3>
+                <p class="small-note">Step through the 6-state workflow below; dashed buttons test out-of-order events that the reducer blocks instead of corrupting state.</p>
+              </div>
               <span class="badge" id="sc-active-badge">idle</span>
             </div>
 
@@ -341,16 +361,19 @@
           <!-- Sub-panel B: Live Shared Blackboard Fact Table -->
           <section class="panel-box" aria-labelledby="bb-desk-heading">
             <div class="panel-header">
-              <h3 id="bb-desk-heading">Shared Tuple-Space Blackboard</h3>
+              <div>
+                <h3 id="bb-desk-heading">Shared Blackboard (Rule-Matched Fact Table)</h3>
+                <p class="small-note">Instead of explicit turn arrows, independent Worker rules watch this shared table and fire whenever a row matches (such as confidence &lt; 0.60) until no rules remain.</p>
+              </div>
               <span class="badge" id="bb-status-badge">converged</span>
             </div>
 
             <div class="button-row">
-              <button type="button" class="btn-teal" id="bb-inject-btn">Inject Claim (Worker Rule)</button>
-              <button type="button" id="bb-dispute-btn">Dispute Claim</button>
-              <button type="button" class="btn-danger" id="bb-drop-conf-btn">Drop Confidence &lt; 0.6</button>
-              <button type="button" id="bb-crash-rule-btn">Crash Mid-Rule &amp; Recover</button>
-              <button type="button" id="bb-poison-btn">Inject Poison Pill (DLQ)</button>
+              <button type="button" class="btn-teal" id="bb-inject-btn">Inject Claim (Run Worker Rules)</button>
+              <button type="button" id="bb-dispute-btn">Dispute Claim (Trigger Escalation)</button>
+              <button type="button" class="btn-danger" id="bb-drop-conf-btn">Drop Confidence &lt; 0.6 (Block Publish)</button>
+              <button type="button" id="bb-crash-rule-btn">Crash Worker Mid-Rule &amp; Recover</button>
+              <button type="button" id="bb-poison-btn">Inject Poison Pill (Dead-Letter Queue)</button>
             </div>
 
             <div class="table-wrap">
@@ -387,10 +410,13 @@
         <!-- Sub-panel C: Dedicated Web Worker Actor Supervision Pane -->
         <section class="panel-box" aria-labelledby="actor-heading">
           <div class="panel-header">
-            <h3 id="actor-heading">Dedicated Web Worker Actor Supervision (<code>/worker-actor.js</code> over <code>MessageChannel</code>)</h3>
+            <div>
+              <h3 id="actor-heading">Dedicated Web Worker Actor Supervision (<code>/worker-actor.js</code>)</h3>
+              <p class="small-note">Runs agent tasks off the main UI thread across 2 isolated workers over <code>MessageChannel</code>, restarting crashed workers and quarantining poison pills after 3 failures.</p>
+            </div>
             <div class="button-row">
               <button type="button" class="btn-primary" id="actor-batch-btn">Send Parallel Batch (6 Tasks)</button>
-              <button type="button" class="btn-danger" id="actor-crash-btn">Inject Actor Crash</button>
+              <button type="button" class="btn-danger" id="actor-crash-btn">Inject Actor Crash (Test Restart)</button>
             </div>
           </div>
 
@@ -833,11 +859,33 @@ const stream = createNdjsonStream(payload, request.signal);</code></pre>
       </section>
     </section>
 
+    <details class="glossary-panel">
+      <summary>Key terms &amp; further reading</summary>
+      <dl class="glossary-list">
+        <dt><a href="https://statecharts.dev/" target="_blank" rel="noopener noreferrer">Finite Statechart &#8599;</a></dt>
+        <dd>An explicit table of allowed states, events, and guards that blocks illegal out-of-order transitions instead of relying on ad-hoc flags.</dd>
+
+        <dt><a href="https://en.wikipedia.org/wiki/Blackboard_system" target="_blank" rel="noopener noreferrer">Blackboard (Tuple Space) &#8599;</a></dt>
+        <dd>A shared workspace of structured facts where independent rules fire whenever a row matches a predicate until the table reaches a stable fixed point.</dd>
+
+        <dt><a href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Using_web_workers" target="_blank" rel="noopener noreferrer">Dedicated Web Workers &#8599;</a></dt>
+        <dd>Browser background threads used here to isolate agent rule execution so crashes or slow steps never freeze the main UI thread.</dd>
+
+        <dt><a href="https://developer.mozilla.org/en-US/docs/Web/API/MessageChannel" target="_blank" rel="noopener noreferrer">MessageChannel &#8599;</a></dt>
+        <dd>Browser API providing private two-way message ports between the supervisor and each worker actor.</dd>
+
+        <dt><a href="https://en.wikipedia.org/wiki/Dead_letter_queue" target="_blank" rel="noopener noreferrer">Dead-Letter Queue (DLQ) &#8599;</a></dt>
+        <dd>A quarantine bucket where tasks that crash repeatedly (past the retry cap) are stored so they stop blocking healthy work.</dd>
+
+        <dt><a href="https://developer.mozilla.org/en-US/docs/Web/API/AbortController" target="_blank" rel="noopener noreferrer">AbortController &#8599;</a></dt>
+        <dd>Standard cancellation signal used here to stop in-flight <code>/api/agent-step</code> NDJSON streams immediately on demand.</dd>
+      </dl>
+    </details>
   </main>
 
   <footer class="footer-bar">
-    <span>Built for <a href="https://aifoc.us/projects/">aifoc.us</a> &middot; Pure ESM shared across browser, Dedicated Web Workers, and Node tests.</span>
-    <span><a href="https://github.com/PaulKinlan/reactive-agent-machines">Source Repository</a></span>
+    <span>Built for <a href="https://aifoc.us/projects/" target="_blank" rel="noopener noreferrer">aifoc.us</a> &middot; Pure ESM shared across browser, Dedicated Web Workers, and Node tests.</span>
+    <span><a href="https://github.com/PaulKinlan/reactive-agent-machines" target="_blank" rel="noopener noreferrer">Source Repository</a></span>
   </footer>
 
   <script type="module" src="/app.js"></script>
