@@ -34,8 +34,16 @@ const JS_KEYWORDS = new Set([
 ]);
 
 /**
+ * @typedef {{ type: string, value: string }} HighlightToken
+ * @typedef {"auto" | "js" | "json" | "wire" | "plain"} HighlightLanguage
+ */
+
+/**
  * Push a token while coercing empty strings away and merging adjacent tokens
  * of the same type so the resulting DOM stays compact.
+ * @param {HighlightToken[]} tokens
+ * @param {string} type
+ * @param {string} value
  */
 function pushToken(tokens, type, value) {
   if (!value) return;
@@ -47,6 +55,11 @@ function pushToken(tokens, type, value) {
   }
 }
 
+/**
+ * @param {string} src
+ * @param {number} start
+ * @param {string} quoteChar
+ */
 function readQuoted(src, start, quoteChar) {
   let i = start + 1;
   while (i < src.length) {
@@ -69,6 +82,9 @@ function readQuoted(src, start, quoteChar) {
 /**
  * Attempt to parse an HTML tag (<tag attr="val"> or </tag>) strictly so JS
  * relational comparisons like `a < b` are never misread as markup.
+ * @param {string} src
+ * @param {number} start
+ * @returns {{ end: number, tokens: HighlightToken[] } | null}
  */
 function tryTokenizeHtmlTag(src, start) {
   if (src[start] !== "<") return null;
@@ -138,7 +154,12 @@ function tryTokenizeHtmlTag(src, start) {
   return null;
 }
 
+/**
+ * @param {string} src
+ * @returns {HighlightToken[]}
+ */
 function tokenizeJsAndMarkup(src) {
+  /** @type {HighlightToken[]} */
   const tokens = [];
   let i = 0;
 
@@ -250,7 +271,12 @@ const DENY_JSON_STRINGS = new Set([
   "fixed_point_awaiting_human",
 ]);
 
+/**
+ * @param {string} src
+ * @returns {HighlightToken[]}
+ */
 function tokenizeJson(src) {
+  /** @type {HighlightToken[]} */
   const tokens = [];
   let i = 0;
 
@@ -343,6 +369,7 @@ const WIRE_KW_TOKENS = new Set([
   "->",
 ]);
 
+/** @param {string} text */
 function classifyWireMatch(text) {
   if (text.startsWith("[guard") || text.startsWith("[corrupt")) return "deny";
   if (text.startsWith("[")) return "cm";
@@ -354,6 +381,10 @@ function classifyWireMatch(text) {
   return "fn";
 }
 
+/**
+ * @param {HighlightToken[]} tokens
+ * @param {string} line
+ */
 function tokenizeWireLine(tokens, line) {
   let cursor = 0;
   const headerMatch = line.match(
@@ -381,7 +412,12 @@ function tokenizeWireLine(tokens, line) {
   }
 }
 
+/**
+ * @param {string} src
+ * @returns {HighlightToken[]}
+ */
 function tokenizeWire(src) {
+  /** @type {HighlightToken[]} */
   const tokens = [];
   const lines = src.split("\n");
   for (let idx = 0; idx < lines.length; idx += 1) {
@@ -391,6 +427,7 @@ function tokenizeWire(src) {
   return tokens;
 }
 
+/** @param {string} trimmed */
 function isNdjsonOrJson(trimmed) {
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     try {
@@ -414,6 +451,10 @@ function isNdjsonOrJson(trimmed) {
   return false;
 }
 
+/**
+ * @param {string} source
+ * @returns {HighlightLanguage}
+ */
 export function detectLanguage(source) {
   const src = String(source ?? "");
   const trimmed = src.trim();
@@ -470,10 +511,15 @@ export function highlightElement(codeEl, sourceText, language = "auto") {
     sourceText === undefined || sourceText === null
       ? codeEl.textContent ?? ""
       : String(sourceText);
-  const effectiveLang =
+  const rawLang =
     language === "auto"
       ? codeEl.dataset?.lang || "auto"
       : language;
+  /** @type {HighlightLanguage} */
+  const effectiveLang =
+    rawLang === "js" || rawLang === "json" || rawLang === "wire" || rawLang === "plain" || rawLang === "auto"
+      ? rawLang
+      : "auto";
   const tokens = tokenizeCode(text, effectiveLang);
   const doc = codeEl.ownerDocument;
   const fragment = doc.createDocumentFragment();

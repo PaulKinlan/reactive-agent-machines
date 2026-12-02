@@ -8,6 +8,7 @@ const STRICT_CSP = [
   "worker-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
+  "form-action 'self'",
   "frame-ancestors 'self' https://aifoc.us https://*.aifoc.us http://localhost:* http://127.0.0.1:*",
 ].join("; ") + ";";
 
@@ -196,6 +197,8 @@ function applyNoCacheAssetHeaders(assetResponse: Response): Response {
   const headers = new Headers(assetResponse.headers);
   headers.set("Cache-Control", "no-cache");
   headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
   return new Response(assetResponse.body, {
     status: assetResponse.status,
     statusText: assetResponse.statusText,

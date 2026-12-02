@@ -5,14 +5,60 @@ import {
   createStatechartMachine,
   createBlackboard,
   recalculateDraftFlags,
-  runBlackboardToFixedPoint,
+  runBlackboardWithActors,
   runSimpleComparison,
   testIllegalTransitionAcrossModels,
   createActorSupervisor,
 } from "/lib/machines.js";
 import { highlightElement } from "/lib/syntax-highlight.js";
 
+// --- Embed Mode (?embed=1 or iframe) & rAF-throttled ResizeObserver Height Bridge ---
+function initEmbedBridge() {
+  let isFramed = false;
+  try {
+    isFramed = window.self !== window.top;
+  } catch {
+    isFramed = true;
+  }
+  const embedParam = new URLSearchParams(location.search).get("embed") === "1";
+  if (embedParam || isFramed) {
+    document.documentElement.dataset.embed = "1";
+  }
+
+  let rafPending = false;
+  let lastReportedHeight = 0;
+
+  function postHeightNow() {
+    rafPending = false;
+    if (!window.parent || window.parent === window) return;
+    const height = Math.ceil(document.documentElement.scrollHeight);
+    if (height <= 0 || height === lastReportedHeight) return;
+    lastReportedHeight = height;
+    window.parent.postMessage({ type: "aifocus:lab-height", height }, "*");
+  }
+
+  function scheduleHeightPost() {
+    if (rafPending) return;
+    rafPending = true;
+    window.requestAnimationFrame(postHeightNow);
+  }
+
+  if (typeof ResizeObserver === "function") {
+    const ro = new ResizeObserver(scheduleHeightPost);
+    ro.observe(document.documentElement);
+    if (document.body) {
+      ro.observe(document.body);
+    }
+  }
+  window.addEventListener("load", scheduleHeightPost);
+  scheduleHeightPost();
+  return scheduleHeightPost;
+}
+
+const notifyEmbedHeight = initEmbedBridge();
+
 const announcer = document.getElementById("sr-announcer");
+/** @param {string} text */
 function announce(text) {
   if (announcer) {
     announcer.textContent = text;
@@ -20,31 +66,41 @@ function announce(text) {
 }
 
 // --- Tab Management (WAI-ARIA Tabs) ---
+/** @type {HTMLButtonElement[]} */
 const tabButtons = [
-  document.getElementById("tab-simple"),
-  document.getElementById("tab-complex"),
-];
+  /** @type {HTMLButtonElement} */ (document.getElementById("tab-simple")),
+  /** @type {HTMLButtonElement} */ (document.getElementById("tab-complex")),
+].filter((el) => el !== null);
+/** @type {HTMLElement[]} */
 const tabPanels = [
-  document.getElementById("panel-simple"),
-  document.getElementById("panel-complex"),
-];
+  /** @type {HTMLElement} */ (document.getElementById("panel-simple")),
+  /** @type {HTMLElement} */ (document.getElementById("panel-complex")),
+].filter((el) => el !== null);
 const activeGearBadge = document.getElementById("active-gear-badge");
 
+/** @param {number} index */
 function activateTab(index) {
   tabButtons.forEach((btn, i) => {
     const selected = i === index;
     btn.setAttribute("aria-selected", selected ? "true" : "false");
     btn.tabIndex = selected ? 0 : -1;
-    if (selected) {
-      tabPanels[i].removeAttribute("hidden");
-    } else {
-      tabPanels[i].setAttribute("hidden", "");
+    const panel = tabPanels[i];
+    if (panel) {
+      if (selected) {
+        panel.removeAttribute("hidden");
+      } else {
+        panel.setAttribute("hidden", "");
+      }
     }
   });
   if (activeGearBadge) {
     activeGearBadge.textContent = index === 0 ? "Gear 1: Simple Tests" : "Gear 2: Complex Stress Test";
   }
-  announce(`Switched to ${tabButtons[index].textContent.trim()}`);
+  const activeBtn = tabButtons[index];
+  if (activeBtn && activeBtn.textContent) {
+    announce(`Switched to ${activeBtn.textContent.trim()}`);
+  }
+  notifyEmbedHeight();
 }
 
 tabButtons.forEach((btn, idx) => {
@@ -54,15 +110,15 @@ tabButtons.forEach((btn, idx) => {
       ev.preventDefault();
       const nextIdx = (idx + 1) % tabButtons.length;
       activateTab(nextIdx);
-      tabButtons[nextIdx].focus();
+      tabButtons[nextIdx]?.focus();
     } else if (ev.key === "Home") {
       ev.preventDefault();
       activateTab(0);
-      tabButtons[0].focus();
+      tabButtons[0]?.focus();
     } else if (ev.key === "End") {
       ev.preventDefault();
       activateTab(tabButtons.length - 1);
-      tabButtons[tabButtons.length - 1].focus();
+      tabButtons[tabButtons.length - 1]?.focus();
     }
   });
 });
@@ -70,7 +126,11 @@ tabButtons.forEach((btn, idx) => {
 // --- Wire Inspector State ---
 let activeWireView = "event-log";
 const wireCodeEl = document.getElementById("wire-inspector-code");
-const wireTabButtons = [...document.querySelectorAll(".wire-tab-btn")];
+/** @type {HTMLButtonElement[]} */
+const wireTabButtons = /** @type {HTMLButtonElement[]} */ ([
+  ...document.querySelectorAll(".wire-tab-btn"),
+]);
+/** @type {Record<string, string>} */
 const wireBuffers = {
   "event-log": "[]",
   ndjson: "Click 'Stream /api/agent-step' to inspect live abort-aware NDJSON chunks.",
@@ -100,14 +160,25 @@ wireTabButtons.forEach((btn) => {
 
 // --- Tab 1: Simple Tests ---
 let stopSentinelEnabled = true;
+let asyncRaceEnabled = true;
 const simpleGuardBanner = document.getElementById("simple-guard-banner");
 const sentinelToggleBtn = document.getElementById("simple-sentinel-btn");
+const raceToggleBtn = document.getElementById("simple-race-btn");
 
+/**
+ * @param {string} id
+ * @param {string | number} val
+ */
 function setCellText(id, val) {
   const el = document.getElementById(id);
   if (el) el.textContent = String(val);
 }
 
+/**
+ * @param {ReturnType<typeof runSimpleComparison> | ReturnType<typeof testIllegalTransitionAcrossModels>} data
+ * @param {string} bannerMessage
+ * @param {string} bannerTone
+ */
 function renderSimpleComparison(data, bannerMessage, bannerTone) {
   const { cyclic, statechart, blackboard } = data;
 
@@ -137,7 +208,11 @@ function renderSimpleComparison(data, bannerMessage, bannerTone) {
   setCellText("m-bb-rules", blackboard.ruleFirings);
   setCellText("m-bb-term", blackboard.terminatedBy);
 
-  setCellText("badge-cyclic", cyclic.terminatedBy);
+  const cyclicBadge = document.getElementById("badge-cyclic");
+  if (cyclicBadge) {
+    cyclicBadge.textContent = cyclic.terminatedBy;
+    cyclicBadge.className = `badge ${cyclic.terminatedBy === "sentinel_stop" ? "badge-ok" : "badge-danger"}`;
+  }
   setCellText("badge-sc", statechart.terminatedBy);
   setCellText("badge-bb", blackboard.terminatedBy);
 
@@ -167,17 +242,27 @@ function renderSimpleComparison(data, bannerMessage, bannerTone) {
     simpleGuardBanner.textContent = bannerMessage;
     simpleGuardBanner.className = `status-banner ${bannerTone || ""}`.trim();
   }
+  notifyEmbedHeight();
 }
 
 function executeSimpleLoop() {
   const result = runSimpleComparison({
     topic: "Agent runtime invariants",
     stopSentinel: stopSentinelEnabled,
+    asyncRace: asyncRaceEnabled,
   });
+  let cyclicSummary = "";
+  if (result.cyclic.terminatedBy === "sentinel_stop") {
+    cyclicSummary = `Cyclic effect() halted cleanly at ${result.cyclic.ticks} ticks via ##STOP## + checked-final (sync FactChecker, ${result.cyclic.leakedSubs} leaked subs).`;
+  } else if (stopSentinelEnabled && asyncRaceEnabled) {
+    cyclicSummary = `Cyclic effect() hit guard_cap at ${result.cyclic.ticks} ticks because an async FactChecker writeback raced with ##STOP## (${result.cyclic.spuriousRuns} spurious runs, ${result.cyclic.leakedSubs} leaked subs). Toggle Async Race OFF to observe clean sentinel_stop.`;
+  } else {
+    cyclicSummary = `Cyclic effect() hit guard_cap at ${result.cyclic.ticks} ticks because ##STOP## sentinel is OFF (${result.cyclic.spuriousRuns} spurious runs, ${result.cyclic.leakedSubs} leaked subs).`;
+  }
   renderSimpleComparison(
     result,
-    `3-turn loop completed. Cyclic effect() hit safety guard at ${result.cyclic.ticks} ticks (${result.cyclic.spuriousRuns} spurious runs, ${result.cyclic.leakedSubs} leaked subs). Statechart terminated at "${result.statechart.terminatedBy}" and Blackboard converged at "${result.blackboard.terminatedBy}".`,
-    "is-ok"
+    `${cyclicSummary} Statechart terminated at "${result.statechart.terminatedBy}" and Blackboard converged at "${result.blackboard.terminatedBy}".`,
+    result.cyclic.terminatedBy === "sentinel_stop" ? "is-ok" : "is-warn"
   );
   announce("Simple 3-turn comparison completed across all three models.");
 }
@@ -186,7 +271,7 @@ function executeIllegalGuardTest() {
   const result = testIllegalTransitionAcrossModels("Agent runtime invariants");
   renderSimpleComparison(
     result,
-    `Illegal FINALIZE_DRAFT injected mid-interview: Cyclic effect() accepted premature write (corruptedTransitions=${result.cyclic.corruptedTransitions}), Statechart blocked transition (${result.statechart.rejectedReason}), Blackboard predicate rejected publish (${result.blackboard.rejectedReason}).`,
+    `Illegal FINALIZE_DRAFT injected mid-interview: Cyclic effect() accepted premature write (corruptedTransitions=${result.cyclic.corruptedTransitions}), Statechart blocked transition (${result.statechart.rejectedReason || "blocked"}), Blackboard predicate rejected publish (${result.blackboard.rejectedReason || "blocked"}).`,
     "is-warn"
   );
   announce("Illegal transition guard test executed across all three models.");
@@ -201,7 +286,11 @@ function resetSimpleTests() {
     setCellText(`m-${prefix}-rules`, 0);
     setCellText(`m-${prefix}-term`, "idle");
   }
-  setCellText("badge-cyclic", "idle");
+  const cyclicBadge = document.getElementById("badge-cyclic");
+  if (cyclicBadge) {
+    cyclicBadge.textContent = "idle";
+    cyclicBadge.className = "badge badge-danger";
+  }
   setCellText("badge-sc", "idle");
   setCellText("badge-bb", "idle");
   highlightElement(document.getElementById("trace-cyclic"), "Awaiting run...", "plain");
@@ -222,6 +311,11 @@ sentinelToggleBtn?.addEventListener("click", () => {
   sentinelToggleBtn.textContent = `Toggle ##STOP## Sentinel: ${stopSentinelEnabled ? "ON" : "OFF"}`;
   executeSimpleLoop();
 });
+raceToggleBtn?.addEventListener("click", () => {
+  asyncRaceEnabled = !asyncRaceEnabled;
+  raceToggleBtn.textContent = `Async FactChecker Race: ${asyncRaceEnabled ? "ON" : "OFF"}`;
+  executeSimpleLoop();
+});
 
 // --- Tab 2A: Complex App Statechart & Read-Only Signals ---
 const complexMachine = createStatechartMachine(
@@ -229,12 +323,59 @@ const complexMachine = createStatechartMachine(
 );
 const scButtonsEl = document.getElementById("sc-transition-buttons");
 const scFeedbackBanner = document.getElementById("sc-feedback-banner");
-const scHumanInput = document.getElementById("sc-human-input");
-const scConfidenceInput = document.getElementById("sc-confidence-input");
+const scHumanInput = /** @type {HTMLInputElement | null} */ (document.getElementById("sc-human-input"));
+const scConfidenceInput = /** @type {HTMLInputElement | null} */ (
+  document.getElementById("sc-confidence-input")
+);
 const scLowConfBtn = document.getElementById("sc-low-conf-btn");
 const replayBanner = document.getElementById("replay-status-banner");
-const downloadLogLink = document.getElementById("download-log-link");
+const downloadLogLink = /** @type {HTMLAnchorElement | null} */ (
+  document.getElementById("download-log-link")
+);
+/** @type {string | null} */
 let currentBlobUrl = null;
+
+function buildEventLogExportPayload() {
+  return JSON.stringify(
+    {
+      exportedAt: new Date().toISOString(),
+      state: complexMachine.getState(),
+      uiSignals: complexMachine.getUiSignals(),
+      eventLog: complexMachine.getEventLog(),
+    },
+    null,
+    2
+  );
+}
+
+/**
+ * Always maintain a live Blob Object URL on #download-log-link so first-click
+ * downloads produce real JSON even before clicking "Export Event Log (JSON)".
+ */
+function refreshDownloadLogLink() {
+  const payload = buildEventLogExportPayload();
+  if (downloadLogLink) {
+    if (currentBlobUrl) {
+      URL.revokeObjectURL(currentBlobUrl);
+      currentBlobUrl = null;
+    }
+    const blob = new Blob([payload], { type: "application/json" });
+    currentBlobUrl = URL.createObjectURL(blob);
+    downloadLogLink.href = currentBlobUrl;
+  }
+  return payload;
+}
+
+window.addEventListener("pagehide", () => {
+  if (currentBlobUrl) {
+    URL.revokeObjectURL(currentBlobUrl);
+    currentBlobUrl = null;
+  }
+});
+
+downloadLogLink?.addEventListener("click", () => {
+  refreshDownloadLogLink();
+});
 
 scLowConfBtn?.addEventListener("click", () => {
   if (scConfidenceInput) {
@@ -250,6 +391,10 @@ function readConfidenceValue() {
   return Math.max(0, Math.min(1, parsed));
 }
 
+/**
+ * @param {string} eventType
+ * @returns {Record<string, unknown>}
+ */
 function buildEventPayload(eventType) {
   const ctx = complexMachine.getContext();
   switch (eventType) {
@@ -259,9 +404,10 @@ function buildEventPayload(eventType) {
       return { question: `Turn ${ctx.turns + 1}: Supply verifiable runtime claim` };
     case "SUBMIT_HUMAN_ANSWER":
       return {
-        answer: scHumanInput && scHumanInput.value.trim()
-          ? scHumanInput.value.trim()
-          : "Worker isolates protect state transitions",
+        answer:
+          scHumanInput && scHumanInput.value.trim()
+            ? scHumanInput.value.trim()
+            : "Worker isolates protect state transitions",
         confidence: readConfidenceValue(),
       };
     case "VERIFICATION_PASSED":
@@ -277,15 +423,19 @@ function buildEventPayload(eventType) {
   }
 }
 
+/**
+ * @param {{ valid: boolean, reason: string } | null} lastOutcome
+ */
 function renderStatechartDesk(lastOutcome) {
   const uiSignals = complexMachine.getUiSignals();
   const state = uiSignals.activeState;
 
-  // Highlight active SVG state node
+  // Highlight active semantic HTML statechart node
   for (const nodeName of STATECHART_STATES) {
-    const g = document.querySelector(`[data-state-node="${nodeName}"]`);
-    if (g) {
-      g.classList.toggle("is-active", nodeName === state);
+    const nodeEl = document.querySelector(`[data-state-node="${nodeName}"]`);
+    if (nodeEl) {
+      nodeEl.classList.toggle("is-active", nodeName === state);
+      nodeEl.setAttribute("aria-current", nodeName === state ? "step" : "false");
     }
   }
 
@@ -325,38 +475,16 @@ function renderStatechartDesk(lastOutcome) {
     scFeedbackBanner.className = `status-banner ${lastOutcome.valid ? "is-ok" : "is-warn"}`;
   }
 
-  wireBuffers["event-log"] = JSON.stringify(
-    {
-      currentState: state,
-      uiSignals,
-      eventLog: complexMachine.getEventLog(),
-    },
-    null,
-    2
-  );
+  wireBuffers["event-log"] = refreshDownloadLogLink();
   renderWireInspector();
+  notifyEmbedHeight();
 }
 
 document.getElementById("export-log-btn")?.addEventListener("click", () => {
-  const payload = JSON.stringify(
-    {
-      exportedAt: new Date().toISOString(),
-      state: complexMachine.getState(),
-      eventLog: complexMachine.getEventLog(),
-    },
-    null,
-    2
-  );
+  const payload = refreshDownloadLogLink();
   wireBuffers["event-log"] = payload;
   activeWireView = "event-log";
   renderWireInspector();
-
-  if (downloadLogLink) {
-    if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
-    const blob = new Blob([payload], { type: "application/json" });
-    currentBlobUrl = URL.createObjectURL(blob);
-    downloadLogLink.href = currentBlobUrl;
-  }
   announce("Exported deterministic event log JSON.");
 });
 
@@ -378,7 +506,67 @@ document.getElementById("replay-log-btn")?.addEventListener("click", () => {
   announce(`Replay completed with ${exactParity ? "exact parity" : "mismatch"}.`);
 });
 
-// --- Tab 2B: Shared Blackboard Fact Table & Human Escalation ---
+// --- Tab 2C: Dedicated Web Worker Actor Supervision ---
+const actorSlotsEl = document.getElementById("actor-slots");
+/** @type {ReturnType<typeof createActorSupervisor> | null} */
+let supervisor = null;
+let batchSeq = 0;
+
+/**
+ * @param {import("/lib/machines.js").ActorSupervisorSnapshot} snap
+ */
+function renderActorSnapshot(snap) {
+  setCellText("actor-queue-cap", `${snap.queueDepth} / ${snap.concurrencyCap}`);
+  setCellText("actor-inflight", snap.inFlightCount);
+  setCellText("actor-completed", snap.completedCount);
+  setCellText("actor-restarts", `${snap.failedFaults} / ${snap.restartCount} / ${snap.deadLetterCount}`);
+
+  if (actorSlotsEl) {
+    const cards = snap.actors.map((actor) => {
+      const card = document.createElement("div");
+      card.className = "actor-slot-card";
+
+      const title = document.createElement("div");
+      const strong = document.createElement("strong");
+      strong.textContent = actor.actorId;
+      const badge = document.createElement("span");
+      badge.className = `badge ${
+        actor.state === "restarting"
+          ? "badge-danger"
+          : actor.state === "busy"
+            ? "badge-warn"
+            : "badge-ok"
+      }`;
+      badge.textContent = actor.state;
+      title.replaceChildren(strong, document.createTextNode(" "), badge);
+
+      const meta = document.createElement("div");
+      meta.className = "mono-cell";
+      meta.textContent = `MessageChannel=${actor.channelBound ? "bound" : "closed"} | completed=${actor.tasksCompleted} | crashes=${actor.crashes}`;
+
+      card.replaceChildren(title, meta);
+      return card;
+    });
+    actorSlotsEl.replaceChildren(...cards);
+  }
+
+  wireBuffers.actor = JSON.stringify(snap, null, 2);
+  renderWireInspector();
+}
+
+function ensureSupervisor() {
+  if (supervisor) return supervisor;
+  if (typeof Worker !== "function") {
+    return null;
+  }
+  supervisor = createActorSupervisor({
+    poolSize: 2,
+    onUpdate: renderActorSnapshot,
+  });
+  return supervisor;
+}
+
+// --- Tab 2B: Shared Blackboard Fact Table & Human Escalation (Executed in /worker-actor.js) ---
 const complexBlackboard = createBlackboard([
   {
     id: "draft-1",
@@ -404,8 +592,12 @@ const bbTuplesBody = document.getElementById("bb-tuples-tbody");
 const bbStatusBadge = document.getElementById("bb-status-badge");
 const escalationBox = document.getElementById("escalation-box");
 const escalationClaimLabel = document.getElementById("escalation-claim-label");
-const escalationNoteInput = document.getElementById("escalation-note");
+const escalationNoteInput = /** @type {HTMLInputElement | null} */ (
+  document.getElementById("escalation-note")
+);
 const escalationForm = document.getElementById("escalation-form");
+/** @type {Promise<unknown>} */
+let blackboardRunChain = Promise.resolve();
 
 function getPendingEscalation() {
   for (const tuple of complexBlackboard.tuples.values()) {
@@ -421,6 +613,9 @@ function getLatestClaim() {
   return claims.length > 0 ? claims[claims.length - 1] : null;
 }
 
+/**
+ * @param {{ terminatedBy?: string, deadLetters?: number } | null} convergeInfo
+ */
 function renderBlackboard(convergeInfo) {
   if (bbTuplesBody) {
     const rows = [...complexBlackboard.tuples.values()].map((t) => {
@@ -451,7 +646,9 @@ function renderBlackboard(convergeInfo) {
       } else if (t.kind === "draft") {
         tdStatus.textContent = t.published
           ? "published"
-          : `flags=${t.unresolvedFlags}`;
+          : `flags=${String(t.unresolvedFlags)}`;
+      } else if (t.kind === "dead_letter") {
+        tdStatus.textContent = "dead_letter";
       } else {
         tdStatus.textContent = String(t.status || "ok");
       }
@@ -461,52 +658,100 @@ function renderBlackboard(convergeInfo) {
       tdConf.textContent = typeof t.confidence === "number" ? t.confidence.toFixed(2) : "-";
 
       const tdDetail = document.createElement("td");
-      tdDetail.textContent = String(
-        t.text || t.reason || t.title || (t.verifiedClaims ? `${t.verifiedClaims} claims` : "")
+      const actorTag = typeof t.actorId === "string" && t.actorId ? ` [${t.actorId}]` : "";
+      const baseText = String(
+        t.error ||
+          t.text ||
+          t.reason ||
+          t.title ||
+          (t.verifiedClaims ? `${String(t.verifiedClaims)} verified claims` : "")
       );
+      tdDetail.textContent = `${baseText}${actorTag}`;
 
-      tr.append(tdId, tdKind, tdRev, tdStatus, tdConf, tdDetail);
+      tr.replaceChildren(tdId, tdKind, tdRev, tdStatus, tdConf, tdDetail);
       return tr;
     });
     bbTuplesBody.replaceChildren(...rows);
   }
 
   const pendingEsc = getPendingEscalation();
+  const hasDeadLetter = [...complexBlackboard.tuples.values()].some(
+    (t) => t.kind === "dead_letter"
+  );
   if (escalationBox && escalationClaimLabel) {
     if (pendingEsc) {
       escalationBox.removeAttribute("hidden");
-      escalationClaimLabel.textContent = `${pendingEsc.claimId}: ${pendingEsc.reason}`;
+      escalationClaimLabel.textContent = `${String(pendingEsc.claimId)}: ${String(pendingEsc.reason)}`;
     } else {
       escalationBox.setAttribute("hidden", "");
     }
   }
 
   if (bbStatusBadge) {
-    const term = convergeInfo ? convergeInfo.terminatedBy : "fixed_point";
+    const term = convergeInfo && convergeInfo.terminatedBy ? convergeInfo.terminatedBy : "fixed_point";
     bbStatusBadge.textContent = `${term} (firings=${complexBlackboard.ruleFirings})`;
-    bbStatusBadge.className = `badge ${pendingEsc ? "badge-warn" : "badge-ok"}`;
+    bbStatusBadge.className = `badge ${
+      term === "running_in_workers"
+        ? "badge-warn"
+        : hasDeadLetter
+          ? "badge-danger"
+          : pendingEsc
+            ? "badge-warn"
+            : "badge-ok"
+    }`;
   }
 
   wireBuffers.blackboard = JSON.stringify(
     {
-      terminatedBy: convergeInfo ? convergeInfo.terminatedBy : "fixed_point",
+      terminatedBy: convergeInfo && convergeInfo.terminatedBy ? convergeInfo.terminatedBy : "fixed_point",
       ruleFirings: complexBlackboard.ruleFirings,
       tuples: [...complexBlackboard.tuples.values()],
-      recentHistory: complexBlackboard.history.slice(-12),
+      recentHistory: complexBlackboard.history.slice(-14),
     },
     null,
     2
   );
   renderWireInspector();
+  notifyEmbedHeight();
 }
 
-function injectNewClaim(confidence = 0.88, disputed = false) {
+/**
+ * Serialize blackboard convergence runs through the Dedicated Web Worker actor pool
+ * so UI updates and tuple patch writebacks never interleave out of order.
+ * @param {{ delayMs?: number, faultRuleId?: string, faultTupleId?: string, faultMode?: "transient" | "permanent" }} [runOpts]
+ */
+function convergeBlackboardInWorkers(runOpts = {}) {
+  const nextRun = blackboardRunChain.then(async () => {
+    renderBlackboard({ terminatedBy: "running_in_workers" });
+    const info = await runBlackboardWithActors(complexBlackboard, {
+      supervisor: ensureSupervisor(),
+      delayMs: typeof runOpts.delayMs === "number" ? runOpts.delayMs : 70,
+      faultRuleId: runOpts.faultRuleId,
+      faultTupleId: runOpts.faultTupleId,
+      faultMode: runOpts.faultMode,
+      onPass: () => {
+        renderBlackboard({ terminatedBy: "running_in_workers" });
+      },
+    });
+    renderBlackboard(info);
+    return info;
+  });
+  blackboardRunChain = nextRun.catch(() => {});
+  return nextRun;
+}
+
+/**
+ * @param {number} [confidence]
+ * @param {boolean} [disputed]
+ * @param {{ delayMs?: number, faultRuleId?: string, faultMode?: "transient" | "permanent" }} [runOpts]
+ */
+async function injectNewClaim(confidence = 0.88, disputed = false, runOpts = {}) {
   claimSeq += 1;
   const id = `claim-${claimSeq}`;
   complexBlackboard.tuples.set(id, {
     id,
     kind: "claim",
-    text: `Runtime assertion #${claimSeq}: revision dedupe prevents rule livelock`,
+    text: `Runtime assertion #${claimSeq}: worker rule patches converge to fixed point`,
     verified: false,
     disputed,
     confidence,
@@ -515,15 +760,17 @@ function injectNewClaim(confidence = 0.88, disputed = false) {
     updatedBy: "Operator",
   });
   recalculateDraftFlags(complexBlackboard);
-  const info = runBlackboardToFixedPoint(complexBlackboard);
-  renderBlackboard(info);
-  return info;
+  const info = await convergeBlackboardInWorkers({
+    ...runOpts,
+    faultTupleId: runOpts.faultRuleId ? id : undefined,
+  });
+  return { id, info };
 }
 
-function disputeLatestClaim() {
+async function disputeLatestClaim() {
   const claim = getLatestClaim();
   if (!claim) {
-    injectNewClaim(0.84, true);
+    await injectNewClaim(0.84, true);
     return;
   }
   claim.disputed = true;
@@ -532,16 +779,15 @@ function disputeLatestClaim() {
   claim.revision = Number(claim.revision || 1) + 1;
   claim.updatedBy = "Operator";
   recalculateDraftFlags(complexBlackboard);
-  const info = runBlackboardToFixedPoint(complexBlackboard);
-  renderBlackboard(info);
-  announce(`Disputed ${claim.id}; blackboard converged at ${info.terminatedBy}.`);
+  const info = await convergeBlackboardInWorkers();
+  announce(`Disputed ${String(claim.id)}; blackboard converged at ${info.terminatedBy}.`);
 }
 
-function dropClaimConfidence() {
+async function dropClaimConfidence() {
   const claim = getLatestClaim();
   if (!claim || (typeof claim.confidence === "number" && claim.confidence < 0.6)) {
-    const info = injectNewClaim(0.42, false);
-    announce(`Added low-confidence claim-${claimSeq} (0.42); Human Escalation rule fired.`);
+    const { id, info } = await injectNewClaim(0.42, false);
+    announce(`Added low-confidence ${id} (0.42); EscalationRouter fired in worker (${info.terminatedBy}).`);
     return info;
   }
   claim.confidence = 0.42;
@@ -550,18 +796,42 @@ function dropClaimConfidence() {
   claim.revision = Number(claim.revision || 1) + 1;
   claim.updatedBy = "Operator";
   recalculateDraftFlags(complexBlackboard);
-  const info = runBlackboardToFixedPoint(complexBlackboard);
-  renderBlackboard(info);
-  announce(`Dropped ${claim.id} confidence to 0.42; Human Escalation rule fired.`);
+  const info = await convergeBlackboardInWorkers();
+  announce(`Dropped ${String(claim.id)} confidence to 0.42; EscalationRouter fired in worker.`);
   return info;
 }
 
 document.getElementById("bb-inject-btn")?.addEventListener("click", () => {
-  const info = injectNewClaim(0.89, false);
-  announce(`Injected claim-${claimSeq}; blackboard converged at ${info.terminatedBy}.`);
+  void injectNewClaim(0.89, false).then(({ id, info }) => {
+    announce(`Injected ${id}; workers converged blackboard at ${info.terminatedBy}.`);
+  });
 });
-document.getElementById("bb-dispute-btn")?.addEventListener("click", disputeLatestClaim);
-document.getElementById("bb-drop-conf-btn")?.addEventListener("click", dropClaimConfidence);
+document.getElementById("bb-dispute-btn")?.addEventListener("click", () => {
+  void disputeLatestClaim();
+});
+document.getElementById("bb-drop-conf-btn")?.addEventListener("click", () => {
+  void dropClaimConfidence();
+});
+document.getElementById("bb-crash-rule-btn")?.addEventListener("click", () => {
+  announce("Injecting claim with transient worker crash mid-FactChecker rule; supervisor will restart and retry.");
+  void injectNewClaim(0.92, false, {
+    delayMs: 140,
+    faultRuleId: "fact-check-claim",
+    faultMode: "transient",
+  }).then(({ id, info }) => {
+    announce(`Worker recovered after crash mid-FactChecker on ${id}; blackboard converged at ${info.terminatedBy}.`);
+  });
+});
+document.getElementById("bb-poison-btn")?.addEventListener("click", () => {
+  announce("Injecting poison-pill claim (permanent fault) to demonstrate retry cap >= 3 and dead-letter tuple.");
+  void injectNewClaim(0.86, false, {
+    delayMs: 45,
+    faultRuleId: "fact-check-claim",
+    faultMode: "permanent",
+  }).then(({ id, info }) => {
+    announce(`Poison-pill rule on ${id} exhausted retries; routed to dead_letter (${info.terminatedBy}).`);
+  });
+});
 
 escalationForm?.addEventListener("submit", (ev) => {
   ev.preventDefault();
@@ -572,66 +842,10 @@ escalationForm?.addEventListener("submit", (ev) => {
   pendingEsc.revision = Number(pendingEsc.revision || 1) + 1;
   pendingEsc.updatedBy = "HumanOperator";
   recalculateDraftFlags(complexBlackboard);
-  const info = runBlackboardToFixedPoint(complexBlackboard);
-  renderBlackboard(info);
-  announce(`Resolved ${pendingEsc.id}; blackboard re-converged at ${info.terminatedBy}.`);
-});
-
-// --- Tab 2C: Dedicated Web Worker Actor Supervision ---
-const actorSlotsEl = document.getElementById("actor-slots");
-let supervisor = null;
-let batchSeq = 0;
-
-function renderActorSnapshot(snap) {
-  setCellText("actor-queue-cap", `${snap.queueDepth} / ${snap.concurrencyCap}`);
-  setCellText("actor-inflight", snap.inFlightCount);
-  setCellText("actor-completed", snap.completedCount);
-  setCellText("actor-restarts", `${snap.failedFaults} / ${snap.restartCount}`);
-
-  if (actorSlotsEl) {
-    const cards = snap.actors.map((actor) => {
-      const card = document.createElement("div");
-      card.className = "actor-slot-card";
-
-      const title = document.createElement("div");
-      const strong = document.createElement("strong");
-      strong.textContent = actor.actorId;
-      const badge = document.createElement("span");
-      badge.className = `badge ${
-        actor.state === "restarting"
-          ? "badge-danger"
-          : actor.state === "busy"
-            ? "badge-warn"
-            : "badge-ok"
-      }`;
-      badge.textContent = actor.state;
-      title.append(strong, document.createTextNode(" "), badge);
-
-      const meta = document.createElement("div");
-      meta.className = "mono-cell";
-      meta.textContent = `MessageChannel=${actor.channelBound ? "bound" : "closed"} | completed=${actor.tasksCompleted} | crashes=${actor.crashes}`;
-
-      card.append(title, meta);
-      return card;
-    });
-    actorSlotsEl.replaceChildren(...cards);
-  }
-
-  wireBuffers.actor = JSON.stringify(snap, null, 2);
-  renderWireInspector();
-}
-
-function ensureSupervisor() {
-  if (supervisor) return supervisor;
-  if (typeof Worker !== "function") {
-    return null;
-  }
-  supervisor = createActorSupervisor({
-    poolSize: 2,
-    onUpdate: renderActorSnapshot,
+  void convergeBlackboardInWorkers().then((info) => {
+    announce(`Resolved ${String(pendingEsc.id)} in worker pool; blackboard re-converged at ${info.terminatedBy}.`);
   });
-  return supervisor;
-}
+});
 
 async function runParallelActorBatch() {
   const sup = ensureSupervisor();
@@ -659,20 +873,44 @@ document.getElementById("actor-crash-btn")?.addEventListener("click", () => {
   const sup = ensureSupervisor();
   if (!sup) return;
   sup.injectCrash(0);
-  announce("Injected actor crash on actor-1; supervisor restarting worker over new MessageChannel.");
+  announce("Injected actor crash on actor-1 over MessageChannel; supervisor restarting worker.");
 });
 
 // --- Built-in AI Feature Detection & Abortable /api/agent-step Stream ---
 const builtinAiStatus = document.getElementById("builtin-ai-status");
-const useBuiltinAiCheckbox = document.getElementById("use-builtin-ai");
-const runNdjsonBtn = document.getElementById("run-ndjson-btn");
-const abortNdjsonBtn = document.getElementById("abort-ndjson-btn");
+const useBuiltinAiCheckbox = /** @type {HTMLInputElement | null} */ (
+  document.getElementById("use-builtin-ai")
+);
+const runNdjsonBtn = /** @type {HTMLButtonElement | null} */ (
+  document.getElementById("run-ndjson-btn")
+);
+const abortNdjsonBtn = /** @type {HTMLButtonElement | null} */ (
+  document.getElementById("abort-ndjson-btn")
+);
+/** @type {AbortController | null} */
 let activeAbortController = null;
 let builtInAiAvailable = false;
 
+/**
+ * @typedef {{
+ *   availability?: () => Promise<string>,
+ *   create: (opts: {
+ *     initialPrompts: Array<{ role: "system" | "user" | "assistant", content: string }>,
+ *     signal?: AbortSignal,
+ *   }) => Promise<{ prompt: (input: string, opts?: { signal?: AbortSignal }) => Promise<string>, destroy?: () => void }>,
+ * }} BuiltInLanguageModelApi
+ */
+
+/** @returns {BuiltInLanguageModelApi | null} */
+function getLanguageModelApi() {
+  const candidate = /** @type {{ LanguageModel?: BuiltInLanguageModelApi }} */ (globalThis)
+    .LanguageModel;
+  return candidate && typeof candidate.create === "function" ? candidate : null;
+}
+
 async function detectBuiltInAi() {
-  const hasGlobal = "LanguageModel" in globalThis;
-  if (!hasGlobal) {
+  const lm = getLanguageModelApi();
+  if (!lm) {
     builtInAiAvailable = false;
     if (builtinAiStatus) {
       builtinAiStatus.textContent = "LanguageModel absent — Worker /api/agent-step fallback";
@@ -686,7 +924,6 @@ async function detectBuiltInAi() {
   }
 
   try {
-    const lm = globalThis.LanguageModel;
     const status = typeof lm.availability === "function" ? await lm.availability() : "available";
     builtInAiAvailable = status !== "unavailable";
     if (builtinAiStatus) {
@@ -716,16 +953,23 @@ async function runAgentStepStream() {
   if (abortNdjsonBtn) abortNdjsonBtn.disabled = false;
   if (runNdjsonBtn) runNdjsonBtn.disabled = true;
 
+  /** @type {string[]} */
   const lines = [];
   const preferBuiltIn = Boolean(
     builtInAiAvailable && useBuiltinAiCheckbox && useBuiltinAiCheckbox.checked
   );
 
   try {
-    if (preferBuiltIn && "LanguageModel" in globalThis) {
+    const lm = getLanguageModelApi();
+    if (preferBuiltIn && lm) {
       lines.push(JSON.stringify({ source: "chrome.LanguageModel", status: "creating_session" }));
-      const session = await globalThis.LanguageModel.create({
-        systemPrompt: "Respond with one technical sentence about statechart guards.",
+      const session = await lm.create({
+        initialPrompts: [
+          {
+            role: "system",
+            content: "Respond with one technical sentence about statechart guards.",
+          },
+        ],
         signal,
       });
       const text = await session.prompt("Summarize why explicit transitions prevent signal cycles.", { signal });
@@ -775,7 +1019,7 @@ async function runAgentStepStream() {
     renderWireInspector();
     announce(`Agent step stream completed with ${lines.length} record(s).`);
   } catch (err) {
-    const isAbort = err && typeof err === "object" && err.name === "AbortError";
+    const isAbort = err instanceof Error && err.name === "AbortError";
     lines.push(
       JSON.stringify({
         aborted: isAbort,
@@ -816,19 +1060,19 @@ document.getElementById("try-2-btn")?.addEventListener("click", () => {
 
 document.getElementById("try-3-btn")?.addEventListener("click", () => {
   activateTab(1);
-  dropClaimConfidence();
-  const sup = ensureSupervisor();
-  if (sup) {
-    void runParallelActorBatch();
-    setTimeout(() => {
-      sup.injectCrash(0);
-    }, 120);
-  }
+  // Inject a claim that faults mid-FactChecker inside /worker-actor.js, retries on restart,
+  // publishes cleanly, and then demonstrates low-confidence human escalation.
+  void injectNewClaim(0.92, false, {
+    delayMs: 140,
+    faultRuleId: "fact-check-claim",
+    faultMode: "transient",
+  }).then(() => dropClaimConfidence());
 });
 
 // --- Boot Initial State ---
 for (const codeBlock of document.querySelectorAll("pre.code-view > code")) {
   if (
+    codeBlock instanceof HTMLElement &&
     codeBlock.id !== "trace-cyclic" &&
     codeBlock.id !== "trace-sc" &&
     codeBlock.id !== "trace-bb" &&
@@ -840,7 +1084,6 @@ for (const codeBlock of document.querySelectorAll("pre.code-view > code")) {
 void detectBuiltInAi();
 executeSimpleLoop();
 renderStatechartDesk(null);
-const initialBbInfo = runBlackboardToFixedPoint(complexBlackboard);
-renderBlackboard(initialBbInfo);
 ensureSupervisor();
+void convergeBlackboardInWorkers({ delayMs: 25 });
 renderWireInspector();

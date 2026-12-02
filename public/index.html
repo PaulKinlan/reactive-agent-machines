@@ -117,6 +117,7 @@
               <button type="button" class="btn-primary" id="simple-run-btn">Run 3-Turn Loop (All 3 Engines)</button>
               <button type="button" id="simple-guard-btn">Test Illegal Transition Guard</button>
               <button type="button" id="simple-sentinel-btn">Toggle ##STOP## Sentinel: ON</button>
+              <button type="button" id="simple-race-btn">Async FactChecker Race: ON</button>
               <button type="button" id="simple-reset-btn">Reset Simple Tests</button>
             </div>
           </div>
@@ -209,48 +210,85 @@
               <span class="badge" id="sc-active-badge">idle</span>
             </div>
 
-            <svg class="sc-svg" viewBox="0 0 640 165" role="img" aria-labelledby="sc-svg-title sc-svg-desc">
-              <title id="sc-svg-title">Editorial Desk Finite Statechart</title>
-              <desc id="sc-svg-desc">Six discrete states: idle, interviewing, awaiting_human, fact_checking, revising, and done with guarded forward and clarification transitions.</desc>
-              <defs>
-                <marker id="sc-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
-                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#57534e" />
-                </marker>
-              </defs>
+            <figure class="diagram-card sc-diagram-card" aria-labelledby="sc-diagram-title">
+              <div class="arch-head">
+                <span class="arch-kicker">Statechart Graph</span>
+                <span id="sc-diagram-title" class="arch-heading">Guarded 6-state lifecycle &amp; clarification loop</span>
+              </div>
 
-              <path d="M 94 52 L 122 52" class="svg-edge" marker-end="url(#sc-arrow)" />
-              <path d="M 224 52 L 250 52" class="svg-edge" marker-end="url(#sc-arrow)" />
-              <path d="M 374 52 L 400 52" class="svg-edge" marker-end="url(#sc-arrow)" />
-              <path d="M 518 52 L 542 52" class="svg-edge" marker-end="url(#sc-arrow)" />
-              <path d="M 584 74 L 584 102" class="svg-edge" marker-end="url(#sc-arrow)" />
-              <path d="M 458 74 L 458 118 L 312 118 L 312 76" class="svg-edge" marker-end="url(#sc-arrow)" />
+              <div class="sc-flow" role="list" aria-label="Finite statechart states">
+                <div class="sc-node is-active" role="listitem" data-state-node="idle">
+                  <span class="sc-node-step">01</span>
+                  <code class="sc-node-name">idle</code>
+                  <span class="sc-node-edge">START_INTERVIEW</span>
+                </div>
 
-              <g class="sc-node is-active" data-state-node="idle">
-                <rect x="12" y="32" width="82" height="40" rx="4" />
-                <text x="53" y="56" text-anchor="middle">idle</text>
-              </g>
-              <g class="sc-node" data-state-node="interviewing">
-                <rect x="124" y="32" width="100" height="40" rx="4" />
-                <text x="174" y="56" text-anchor="middle">interviewing</text>
-              </g>
-              <g class="sc-node" data-state-node="awaiting_human">
-                <rect x="252" y="32" width="122" height="40" rx="4" />
-                <text x="313" y="56" text-anchor="middle">awaiting_human</text>
-              </g>
-              <g class="sc-node" data-state-node="fact_checking">
-                <rect x="402" y="32" width="116" height="40" rx="4" />
-                <text x="460" y="56" text-anchor="middle">fact_checking</text>
-              </g>
-              <g class="sc-node" data-state-node="revising">
-                <rect x="544" y="32" width="84" height="40" rx="4" />
-                <text x="586" y="56" text-anchor="middle">revising</text>
-              </g>
-              <g class="sc-node is-terminal" data-state-node="done">
-                <rect x="544" y="104" width="84" height="40" rx="4" />
-                <text x="586" y="128" text-anchor="middle">done</text>
-              </g>
-              <text x="385" y="135" class="svg-sub">NEEDS_CLARIFICATION</text>
-            </svg>
+                <div class="arch-connector sc-connector" aria-hidden="true">
+                  <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
+                    <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </div>
+
+                <div class="sc-node" role="listitem" data-state-node="interviewing">
+                  <span class="sc-node-step">02</span>
+                  <code class="sc-node-name">interviewing</code>
+                  <span class="sc-node-edge">ASK_HUMAN</span>
+                </div>
+
+                <div class="arch-connector sc-connector" aria-hidden="true">
+                  <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
+                    <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </div>
+
+                <div class="sc-node" role="listitem" data-state-node="awaiting_human">
+                  <span class="sc-node-step">03</span>
+                  <code class="sc-node-name">awaiting_human</code>
+                  <span class="sc-node-edge">SUBMIT_HUMAN_ANSWER</span>
+                </div>
+
+                <div class="arch-connector sc-connector" aria-hidden="true">
+                  <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
+                    <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </div>
+
+                <div class="sc-node" role="listitem" data-state-node="fact_checking">
+                  <span class="sc-node-step">04</span>
+                  <code class="sc-node-name">fact_checking</code>
+                  <span class="sc-node-edge">VERIFICATION_PASSED</span>
+                </div>
+
+                <div class="arch-connector sc-connector" aria-hidden="true">
+                  <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
+                    <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </div>
+
+                <div class="sc-node" role="listitem" data-state-node="revising">
+                  <span class="sc-node-step">05</span>
+                  <code class="sc-node-name">revising</code>
+                  <span class="sc-node-edge">FINALIZE_DRAFT</span>
+                </div>
+
+                <div class="arch-connector sc-connector" aria-hidden="true">
+                  <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
+                    <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </div>
+
+                <div class="sc-node is-terminal" role="listitem" data-state-node="done">
+                  <span class="sc-node-step">06</span>
+                  <code class="sc-node-name">done</code>
+                  <span class="sc-node-edge">terminal / RESET</span>
+                </div>
+              </div>
+
+              <div class="sc-loop-note">
+                <span class="arch-edge-label">NEEDS_CLARIFICATION</span>
+                <span><code>fact_checking</code> &rarr; <code>awaiting_human</code> when claim confidence &lt; 0.60 or citation is missing.</span>
+              </div>
+            </figure>
 
             <div class="field-row">
               <div class="field-group">
@@ -308,14 +346,16 @@
             </div>
 
             <div class="button-row">
-              <button type="button" class="btn-teal" id="bb-inject-btn">Inject Claim</button>
+              <button type="button" class="btn-teal" id="bb-inject-btn">Inject Claim (Worker Rule)</button>
               <button type="button" id="bb-dispute-btn">Dispute Claim</button>
               <button type="button" class="btn-danger" id="bb-drop-conf-btn">Drop Confidence &lt; 0.6</button>
+              <button type="button" id="bb-crash-rule-btn">Crash Mid-Rule &amp; Recover</button>
+              <button type="button" id="bb-poison-btn">Inject Poison Pill (DLQ)</button>
             </div>
 
             <div class="table-wrap">
               <table>
-                <caption>Active Blackboard Tuples (Monotonic Predicates + Revision Dedupe)</caption>
+                <caption>Active Blackboard Tuples (Rules Executed in <code>/worker-actor.js</code> + Patch Writeback)</caption>
                 <thead>
                   <tr>
                     <th scope="col">ID</th>
@@ -368,8 +408,8 @@
               <div class="actor-stat-val" id="actor-completed">0</div>
             </div>
             <div class="actor-stat">
-              <div class="actor-stat-label">Crash Faults / Restarts</div>
-              <div class="actor-stat-val" id="actor-restarts">0 / 0</div>
+              <div class="actor-stat-label">Crash Faults / Restarts / DLQ</div>
+              <div class="actor-stat-val" id="actor-restarts">0 / 0 / 0</div>
             </div>
           </div>
 
@@ -445,14 +485,14 @@ port1.postMessage({ type: "RUN_TASK", task })</code></pre>
       <div class="blueprint-compare">
         <div class="blueprint-col">
           <span class="blueprint-col-label blueprint-label-today">Cyclic effect() (the failure mode)</span>
-          <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// Cyclic Agent &lt;-&gt; Human effect() ping-pong + ##STOP## sentinel
+          <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// Cyclic Agent &lt;-&gt; Human effect() ping-pong + ##STOP## async race
 effect(() =&gt; {
-  // Format drift or intermediate writes bypass string sentinel checks
-  if (agentDraft.value.includes("##STOP##")) return;
+  // Cleanly halts if FactChecker is synchronous, but a late async writeback
+  // clobbers checked-final and bypasses the string sentinel check
+  if (humanMsg.includes("##STOP##") &amp;&amp; fcMsg.includes("checked-final")) return;
   // Inner effect() leaks an uncleaned subscription every turn
   effect(() =&gt; {
     const check = verifyClaim(humanAnswer.value);
-    // Writeback re-triggers upstream interviewer on the main thread
     agentDraft.value = `${check.note} -&gt; clarify turn`;
   });
 });</code></pre>
@@ -463,12 +503,12 @@ effect(() =&gt; {
 const { nextState, nextCtx, valid, effects } = transition(state, event, ctx);
 const ui = deriveUiSignals(nextState, nextCtx); // Frozen: canSubmitHuman, canPublish
 
-// Or monotonic tuple predicates in a supervised Worker actor pool
-const match = matchTuplePattern(tuple, {
-  kind: "claim", confidenceLt: 0.6, escalationHandled: false,
-});
+// Or monotonic tuple rules dispatched into /worker-actor.js over MessageChannel
 const supervisor = createActorSupervisor({ poolSize: 2 });
-await supervisor.submitTask({ id: "task-1", role: "fact_checker", topic: "verify_claim" });</code></pre>
+await runBlackboardWithActors(space, {
+  supervisor, // executes FactChecker / EscalationRouter / Publisher in workers
+  delayMs: 45, // patches returned over MessageChannel write back to space.tuples
+});</code></pre>
         </div>
       </div>
 
@@ -598,88 +638,162 @@ const stream = createNdjsonStream(payload, request.signal);</code></pre>
         </article>
       </div>
 
-      <figure class="arch-figure">
-        <svg class="arch-svg" viewBox="0 0 920 315" role="img" aria-labelledby="arch-svg-title arch-svg-desc">
-          <title id="arch-svg-title">Comparison of Cyclic Effect Ping-Pong, Explicit Statechart Reducer, and Supervised Blackboard Worker Pool</title>
-          <desc id="arch-svg-desc">Three horizontal runtime pipelines showing cyclic effect overload hitting the 8-tick safety guard, deterministic statechart transitions feeding frozen read-only UI signals, and a tuple-space blackboard dispatching tasks to a MessageChannel Web Worker actor supervisor.</desc>
-          <defs>
-            <marker id="arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#57534e" />
-            </marker>
-            <marker id="arrow-danger" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#991b1b" />
-            </marker>
-          </defs>
+      <figure class="diagram-card" aria-labelledby="arch-diagram-title">
+        <div class="arch-head">
+          <span class="arch-kicker">Architecture</span>
+          <span id="arch-diagram-title" class="arch-heading">Runtime boundary comparison: Cyclic effect() vs. Statechart vs. Blackboard Worker Pool</span>
+        </div>
 
+        <div class="arch-tracks">
           <!-- Track 1: Cyclic effect() -->
-          <text x="16" y="26" class="svg-label">1. Cyclic effect() Graph (@paulkinlan/reactive-agent pattern)</text>
-          <rect x="16" y="38" width="165" height="46" rx="3" class="svg-box-danger" />
-          <text x="28" y="57" class="svg-label">Interviewer.effect</text>
-          <text x="28" y="73" class="svg-sub">reads topic, factChecker</text>
+          <section class="arch-track arch-track-danger" aria-label="Cyclic effect graph pipeline">
+            <div class="arch-zone-label">1. Cyclic <code>effect()</code> Graph (@paulkinlan/reactive-agent pattern)</div>
+            <div class="arch-flow arch-flow-4">
+              <section class="arch-node arch-node-danger">
+                <span class="arch-node-tag">Effect 1</span>
+                <h3 class="arch-node-title">Interviewer.effect</h3>
+                <code class="arch-code-pill">reads topic, factChecker</code>
+              </section>
 
-          <rect x="236" y="38" width="165" height="46" rx="3" class="svg-box-danger" />
-          <text x="248" y="57" class="svg-label">Human.effect</text>
-          <text x="248" y="73" class="svg-sub">leaks watcher + ##STOP##</text>
+              <div class="arch-connector arch-connector-danger" aria-hidden="true">
+                <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
+                  <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
 
-          <rect x="456" y="38" width="185" height="46" rx="3" class="svg-box-danger" />
-          <text x="468" y="57" class="svg-label">FactChecker.effect</text>
-          <text x="468" y="73" class="svg-sub">mutates upstream signal</text>
+              <section class="arch-node arch-node-danger">
+                <span class="arch-node-tag">Effect 2</span>
+                <h3 class="arch-node-title">Human.effect</h3>
+                <code class="arch-code-pill">leaks watcher + ##STOP##</code>
+              </section>
 
-          <rect x="698" y="38" width="206" height="46" rx="3" class="svg-box-neutral" />
-          <text x="710" y="57" class="svg-label">Safety Guard Abort</text>
-          <text x="710" y="73" class="svg-sub">ticks == 8 (guard_cap)</text>
+              <div class="arch-connector arch-connector-danger" aria-hidden="true">
+                <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
+                  <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
 
-          <path d="M 181 61 L 234 61" class="svg-edge-danger" marker-end="url(#arrow-danger)" />
-          <path d="M 401 61 L 454 61" class="svg-edge-danger" marker-end="url(#arrow-danger)" />
-          <path d="M 641 61 L 696 61" class="svg-edge-danger" marker-end="url(#arrow-danger)" />
-          <path d="M 548 84 L 548 96 L 98 96 L 98 86" class="svg-edge-danger" marker-end="url(#arrow-danger)" />
+              <section class="arch-node arch-node-danger">
+                <span class="arch-node-tag">Effect 3</span>
+                <h3 class="arch-node-title">FactChecker.effect</h3>
+                <code class="arch-code-pill">async writeback races ##STOP##</code>
+              </section>
+
+              <div class="arch-connector arch-connector-danger" aria-hidden="true">
+                <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
+                  <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+
+              <section class="arch-node arch-node-neutral">
+                <span class="arch-status arch-status-deny">guard_cap</span>
+                <h3 class="arch-node-title">Safety Guard Abort</h3>
+                <code class="arch-code-pill">ticks == 8 (or sentinel_stop if sync)</code>
+              </section>
+            </div>
+            <p class="arch-feedback-note">Feedback cycle: late <code>factCheckerSignal</code> writebacks clobber <code>checked-final</code> and re-trigger <code>Interviewer.effect</code> until <code>maxTicks</code>.</p>
+          </section>
 
           <!-- Track 2: Statechart + UI Signals -->
-          <text x="16" y="132" class="svg-label">2. Explicit Statechart Reducer + Read-Only Derived UI Signals</text>
-          <rect x="16" y="144" width="205" height="48" rx="3" class="svg-box-accent" />
-          <text x="28" y="164" class="svg-label">transition(state, event, ctx)</text>
-          <text x="28" y="180" class="svg-sub">idle -&gt; ... -&gt; revising -&gt; done</text>
+          <section class="arch-track arch-track-accent" aria-label="Statechart reducer and read-only signals pipeline">
+            <div class="arch-zone-label">2. Explicit Statechart Reducer + Read-Only Derived UI Signals</div>
+            <div class="arch-flow arch-flow-4">
+              <section class="arch-node arch-node-accent">
+                <span class="arch-node-tag">Reducer</span>
+                <h3 class="arch-node-title"><code>transition(state, event, ctx)</code></h3>
+                <code class="arch-code-pill">idle &rarr; interviewing &rarr; awaiting_human &rarr; fact_checking &rarr; revising &rarr; done</code>
+              </section>
 
-          <rect x="274" y="144" width="185" height="48" rx="3" class="svg-box-neutral" />
-          <text x="286" y="164" class="svg-label">Guard &amp; Event Log</text>
-          <text x="286" y="180" class="svg-sub">blocks illegal; replayable</text>
+              <div class="arch-connector" aria-hidden="true">
+                <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
+                  <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
 
-          <rect x="512" y="144" width="185" height="48" rx="3" class="svg-box-accent" />
-          <text x="524" y="164" class="svg-label">deriveUiSignals()</text>
-          <text x="524" y="180" class="svg-sub">Object.freeze() projection</text>
+              <section class="arch-node arch-node-neutral">
+                <span class="arch-node-tag">Invariants</span>
+                <h3 class="arch-node-title">Guard &amp; Event Log</h3>
+                <code class="arch-code-pill">blocks illegal; deterministic replay</code>
+              </section>
 
-          <rect x="748" y="144" width="156" height="48" rx="3" class="svg-box-neutral" />
-          <text x="760" y="164" class="svg-label">DOM View (1-way)</text>
-          <text x="760" y="180" class="svg-sub">zero signal writeback</text>
+              <div class="arch-connector" aria-hidden="true">
+                <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
+                  <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
 
-          <path d="M 221 168 L 272 168" class="svg-edge" marker-end="url(#arrow-muted)" />
-          <path d="M 459 168 L 510 168" class="svg-edge" marker-end="url(#arrow-muted)" />
-          <path d="M 697 168 L 746 168" class="svg-edge" marker-end="url(#arrow-muted)" />
+              <section class="arch-node arch-node-accent">
+                <span class="arch-node-tag">Projection</span>
+                <h3 class="arch-node-title"><code>deriveUiSignals()</code></h3>
+                <code class="arch-code-pill">Object.freeze() read-only view</code>
+              </section>
+
+              <div class="arch-connector" aria-hidden="true">
+                <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
+                  <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+
+              <section class="arch-node arch-node-allow">
+                <span class="arch-status arch-status-allow">1-Way UI</span>
+                <h3 class="arch-node-title">DOM View</h3>
+                <code class="arch-code-pill">zero signal writeback</code>
+              </section>
+            </div>
+          </section>
 
           <!-- Track 3: Blackboard + Worker Actor Pool -->
-          <text x="16" y="226" class="svg-label">3. Tuple-Space Blackboard + Supervised Web Worker Actor Pool</text>
-          <rect x="16" y="238" width="205" height="52" rx="3" class="svg-box-teal" />
-          <text x="28" y="259" class="svg-label">Blackboard Tuple Space</text>
-          <text x="28" y="275" class="svg-sub">claim / escalation / draft</text>
+          <section class="arch-track arch-track-teal" aria-label="Tuple-space blackboard and supervised worker actor pool">
+            <div class="arch-zone-label">3. Tuple-Space Blackboard + Supervised Web Worker Actor Pool</div>
+            <div class="arch-flow arch-flow-4">
+              <section class="arch-node arch-node-teal">
+                <span class="arch-node-tag">Tuple Space</span>
+                <h3 class="arch-node-title">Blackboard Tuples</h3>
+                <code class="arch-code-pill">claim / escalation / draft / dead_letter</code>
+              </section>
 
-          <rect x="274" y="238" width="200" height="52" rx="3" class="svg-box-teal" />
-          <text x="286" y="259" class="svg-label">Pattern Predicates</text>
-          <text x="286" y="275" class="svg-sub">dedupe (rule, id, rev)</text>
+              <div class="arch-connector arch-connector-teal" aria-hidden="true">
+                <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
+                  <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
 
-          <rect x="526" y="238" width="180" height="52" rx="3" class="svg-box-neutral" />
-          <text x="538" y="259" class="svg-label">Actor Supervisor</text>
-          <text x="538" y="275" class="svg-sub">queue + crash restart</text>
+              <section class="arch-node arch-node-teal">
+                <span class="arch-node-tag">Matcher</span>
+                <h3 class="arch-node-title">Pattern Predicates</h3>
+                <code class="arch-code-pill">dedupe (ruleId, tupleId, rev)</code>
+              </section>
 
-          <rect x="752" y="238" width="152" height="52" rx="3" class="svg-box-teal" />
-          <text x="764" y="259" class="svg-label">Web Workers (x2)</text>
-          <text x="764" y="275" class="svg-sub">MessageChannel ports</text>
+              <div class="arch-connector arch-connector-teal" aria-hidden="true">
+                <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
+                  <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
 
-          <path d="M 221 264 L 272 264" class="svg-edge" marker-end="url(#arrow-muted)" />
-          <path d="M 474 264 L 524 264" class="svg-edge" marker-end="url(#arrow-muted)" />
-          <path d="M 706 264 L 750 264" class="svg-edge" marker-end="url(#arrow-muted)" />
-        </svg>
+              <section class="arch-node arch-node-neutral">
+                <span class="arch-node-tag">Supervisor</span>
+                <h3 class="arch-node-title">Actor Supervisor</h3>
+                <code class="arch-code-pill">queue + crash retry + DLQ (&gt;=3)</code>
+              </section>
+
+              <div class="arch-connector arch-connector-teal" aria-hidden="true">
+                <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
+                  <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+
+              <section class="arch-node arch-node-teal">
+                <span class="arch-status arch-status-teal">Isolated</span>
+                <h3 class="arch-node-title">Web Workers (&times;2)</h3>
+                <code class="arch-code-pill">/worker-actor.js &middot; patch writeback</code>
+              </section>
+            </div>
+            <p class="arch-feedback-note">Patch loop: <code>runBlackboardWithActors()</code> dispatches matching rules over <code>MessageChannel</code> and applies returned tuple patches until fixed point.</p>
+          </section>
+        </div>
+
         <figcaption>
-          Figure 1: Data and control flow boundaries across cyclic signal graphs (top), guarded statecharts with one-way UI projections (middle), and fixed-point blackboards backed by supervised Dedicated Web Worker actors (bottom).
+          Figure 1: Data and control flow boundaries across cyclic signal graphs (top), guarded statecharts with one-way UI projections (middle), and fixed-point blackboards executing rules inside supervised Dedicated Web Worker actors (bottom).
         </figcaption>
       </figure>
 

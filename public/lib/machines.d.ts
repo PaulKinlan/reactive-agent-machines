@@ -118,6 +118,8 @@ export interface CyclicEffectResult {
   model: "cyclic-effect";
   ticks: number;
   maxTicks: number;
+  stopSentinel: boolean;
+  asyncRace: boolean;
   spuriousRuns: number;
   leakedSubs: number;
   illegalBlocked: number;
@@ -132,6 +134,7 @@ export interface CyclicEffectResult {
 export declare function runCyclicEffectLoop(options?: {
   maxTicks?: number;
   stopSentinel?: boolean;
+  asyncRace?: boolean;
   injectIllegalFinalize?: boolean;
   topic?: string;
 }): CyclicEffectResult;
@@ -144,10 +147,21 @@ export interface BlackboardRule {
   act: (tuple: Record<string, unknown>, space: BlackboardSpace) => string | null;
 }
 
+export interface BlackboardRulePatchResult {
+  applied: boolean;
+  ruleId: string;
+  agent: string;
+  tupleId: string;
+  actorId: string;
+  outcome: string | null;
+  patches: Array<Record<string, unknown>>;
+}
+
 export interface BlackboardTraceEntry {
   step: number;
   ruleId: string;
   agent: string;
+  actorId?: string;
   tupleId: string;
   dedupeKey: string;
   outcome: string;
@@ -169,6 +183,16 @@ export declare function matchTuplePattern(
 ): boolean;
 export declare function createBlackboard(initialTuples?: Array<Record<string, unknown>>): BlackboardSpace;
 export declare function recalculateDraftFlags(space: BlackboardSpace): number;
+export declare function applyBlackboardPatches(
+  space: BlackboardSpace,
+  patches: ReadonlyArray<Record<string, unknown>>
+): void;
+export declare function evaluateBlackboardRuleTask(
+  ruleId: string,
+  tupleSnapshot: Record<string, unknown>,
+  allTuples?: ReadonlyArray<Record<string, unknown>>,
+  actorId?: string
+): BlackboardRulePatchResult;
 export declare function runBlackboardToFixedPoint(
   space: BlackboardSpace,
   rules?: readonly BlackboardRule[],
@@ -181,32 +205,94 @@ export declare function runBlackboardToFixedPoint(
   waitingForHuman: boolean;
   trace: BlackboardTraceEntry[];
 };
+export declare function runBlackboardWithActors(
+  space: BlackboardSpace,
+  options?: {
+    supervisor?: ActorSupervisor | null;
+    rules?: readonly BlackboardRule[];
+    maxSteps?: number;
+    delayMs?: number;
+    faultRuleId?: string;
+    faultTupleId?: string;
+    faultMode?: "transient" | "permanent";
+    onPass?: (info: {
+      pass: number;
+      dispatched: number;
+      deadLetters: number;
+      space: BlackboardSpace;
+    }) => void;
+  }
+): Promise<{
+  converged: boolean;
+  terminatedBy: string;
+  steps: number;
+  ruleFirings: number;
+  waitingForHuman: boolean;
+  deadLetters: number;
+  trace: BlackboardTraceEntry[];
+}>;
 export declare function attemptBlackboardIllegalPublish(space: BlackboardSpace): {
   blocked: boolean;
   reason: string;
 };
 
-export declare function runSimpleStatechartLoop(options?: { topic?: string }): Record<string, unknown>;
-export declare function runSimpleBlackboardLoop(options?: { topic?: string }): Record<string, unknown>;
+export interface SimpleStatechartResult {
+  model: "statechart-signals";
+  ticks: number;
+  spuriousRuns: number;
+  leakedSubs: number;
+  illegalBlocked: number;
+  ruleFirings: number;
+  terminatedBy: string;
+  state?: string;
+  rejectedReason?: string;
+  uiSignals: DerivedUiSignals;
+  eventLog?: StatechartEvent[];
+  trace: StatechartTraceEntry[];
+  machine?: StatechartMachine;
+}
+
+export interface SimpleBlackboardResult {
+  model: "blackboard-rules";
+  ticks: number;
+  spuriousRuns: number;
+  leakedSubs: number;
+  illegalBlocked: number;
+  ruleFirings: number;
+  terminatedBy: string;
+  converged?: boolean;
+  published?: boolean;
+  rejectedReason?: string;
+  space?: BlackboardSpace;
+  trace: BlackboardTraceEntry[];
+}
+
+export declare function runSimpleStatechartLoop(options?: { topic?: string }): SimpleStatechartResult;
+export declare function runSimpleBlackboardLoop(options?: { topic?: string }): SimpleBlackboardResult;
 export declare function runSimpleComparison(options?: {
   topic?: string;
   stopSentinel?: boolean;
+  asyncRace?: boolean;
 }): {
   cyclic: CyclicEffectResult;
-  statechart: Record<string, unknown>;
-  blackboard: Record<string, unknown>;
+  statechart: SimpleStatechartResult;
+  blackboard: SimpleBlackboardResult;
 };
 export declare function testIllegalTransitionAcrossModels(topic?: string): {
   cyclic: CyclicEffectResult;
-  statechart: Record<string, unknown>;
-  blackboard: Record<string, unknown>;
+  statechart: SimpleStatechartResult;
+  blackboard: SimpleBlackboardResult;
 };
 
 export interface ActorTask {
   id?: string;
+  kind?: string;
+  ruleId?: string;
   role?: string;
   topic?: string;
-  simulateCrash?: boolean;
+  tuple?: Record<string, unknown>;
+  allTuples?: Array<Record<string, unknown>>;
+  simulateCrash?: boolean | "transient" | "permanent";
   delayMs?: number;
 }
 
@@ -217,6 +303,13 @@ export interface ActorTaskResult {
   status: string;
   summary: string;
   completedAt: string;
+  kind?: string;
+  ruleId?: string;
+  agent?: string;
+  tupleId?: string;
+  applied?: boolean;
+  outcome?: string | null;
+  patches?: Array<Record<string, unknown>>;
 }
 
 export declare function processActorTask(task: ActorTask, actorId?: string): Promise<ActorTaskResult>;
@@ -235,6 +328,8 @@ export interface ActorSupervisorSnapshot {
   completedCount: number;
   failedFaults: number;
   restartCount: number;
+  deadLetterCount: number;
+  deadLetters: Array<{ taskId: string; retries: number; error: string; ts: string }>;
   actors: Array<{
     actorId: string;
     state: string;
@@ -245,14 +340,16 @@ export interface ActorSupervisorSnapshot {
   logs: Array<{ seq: number; type: string; detail: string; ts: string }>;
 }
 
-export declare function createActorSupervisor(options?: {
-  poolSize?: number;
-  createWorker?: (actorId: string) => ActorWorkerLike;
-  onUpdate?: (snapshot: ActorSupervisorSnapshot) => void;
-}): {
+export interface ActorSupervisor {
   submitTask(task: ActorTask): Promise<ActorTaskResult>;
   submitBatch(tasks: ActorTask[]): Promise<ActorTaskResult[]>;
   injectCrash(actorIndex?: number): boolean;
   getSnapshot(): ActorSupervisorSnapshot;
   shutdown(): void;
-};
+}
+
+export declare function createActorSupervisor(options?: {
+  poolSize?: number;
+  createWorker?: (actorId: string) => ActorWorkerLike;
+  onUpdate?: (snapshot: ActorSupervisorSnapshot) => void;
+}): ActorSupervisor;

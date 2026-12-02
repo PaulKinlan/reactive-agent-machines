@@ -25,6 +25,7 @@ export const STATECHART_EVENTS = Object.freeze([
   "RESET",
 ]);
 
+/** @type {Record<string, readonly string[]>} */
 const ALLOWED_EVENTS_BY_STATE = Object.freeze({
   idle: ["START_INTERVIEW", "RESET"],
   interviewing: ["ASK_HUMAN", "RESET"],
@@ -35,8 +36,35 @@ const ALLOWED_EVENTS_BY_STATE = Object.freeze({
 });
 
 /**
+ * @typedef {{
+ *   id: string,
+ *   text: string,
+ *   verified: boolean,
+ *   confidence: number,
+ *   turn: number,
+ *   clarifiedBy?: string,
+ * }} StatechartClaim
+ */
+
+/**
+ * @typedef {{
+ *   topic: string,
+ *   turns: number,
+ *   maxTurns: number,
+ *   pendingQuestion: string,
+ *   claims: StatechartClaim[],
+ *   draft: string,
+ *   finalDraft: string,
+ *   verificationPassed: boolean,
+ *   illegalBlocked: number,
+ *   effectsExecuted: number,
+ * }} StatechartContext
+ */
+
+/**
  * Create a clean initial context object for the statechart reducer.
  * @param {string} [topic]
+ * @returns {StatechartContext}
  */
 export function createInitialStatechartContext(topic = "Edge agent coordination") {
   return {
@@ -53,6 +81,10 @@ export function createInitialStatechartContext(topic = "Edge agent coordination"
   };
 }
 
+/**
+ * @param {StatechartContext} ctx
+ * @returns {StatechartContext}
+ */
 function cloneCtx(ctx) {
   return {
     ...ctx,
@@ -64,14 +96,14 @@ function cloneCtx(ctx) {
  * Pure deterministic statechart transition reducer.
  * @param {string} state
  * @param {{ type: string, payload?: Record<string, unknown> }} event
- * @param {ReturnType<typeof createInitialStatechartContext>} ctx
+ * @param {StatechartContext} [ctx]
  */
 export function transition(state, event, ctx = createInitialStatechartContext()) {
   const safeCtx = cloneCtx(ctx);
   const eventType = event && typeof event.type === "string" ? event.type : "UNKNOWN";
   const payload = event && event.payload && typeof event.payload === "object" ? event.payload : {};
 
-  if (!STATECHART_STATES.includes(state)) {
+  if (!/** @type {readonly string[]} */ (STATECHART_STATES).includes(state)) {
     return {
       nextState: "idle",
       nextCtx: { ...safeCtx, illegalBlocked: safeCtx.illegalBlocked + 1 },
@@ -306,7 +338,7 @@ export function deriveUiSignals(state, ctx) {
   const allowed = ALLOWED_EVENTS_BY_STATE[state] || [];
   const blocked = STATECHART_EVENTS.filter((ev) => !allowed.includes(ev));
   const unresolvedCount = ctx.claims.filter((c) => !c.verified).length;
-  const stageIndex = Math.max(0, STATECHART_STATES.indexOf(state));
+  const stageIndex = Math.max(0, /** @type {readonly string[]} */ (STATECHART_STATES).indexOf(state));
   const progressPct = Math.round((stageIndex / (STATECHART_STATES.length - 1)) * 100);
 
   return Object.freeze({
@@ -339,6 +371,9 @@ export function createStatechartMachine(initialCtx = createInitialStatechartCont
   /** @type {Array<{ step: number, event: string, from: string, to: string, valid: boolean, reason: string, effects: Array<Record<string, unknown>> }>} */
   const trace = [];
 
+  /**
+   * @param {{ type: string, payload?: Record<string, unknown> }} event
+   */
   function dispatch(event) {
     const prevState = state;
     const result = transition(state, event, ctx);
@@ -411,14 +446,17 @@ export function replayStatechart(eventLog, initialCtx = createInitialStatechartC
 }
 
 /**
- * Faithful reproduction of @paulkinlan/reactive-agent cyclic signal + effect() collapse.
+ * Faithful reproduction of @paulkinlan/reactive-agent cyclic signal + effect() behavior.
  * Demonstrates ping-pong ticks, spurious re-runs, leaked inner effect subscriptions,
- * ##STOP## sentinel fragility, and safety guard termination at maxTicks (default 8).
- * @param {{ maxTicks?: number, stopSentinel?: boolean, injectIllegalFinalize?: boolean, topic?: string }} [options]
+ * clean ##STOP## termination when FactChecker completes synchronously without async race,
+ * and guard_cap termination when an async FactChecker writeback races with ##STOP##
+ * (or when stopSentinel is disabled).
+ * @param {{ maxTicks?: number, stopSentinel?: boolean, asyncRace?: boolean, injectIllegalFinalize?: boolean, topic?: string }} [options]
  */
 export function runCyclicEffectLoop(options = {}) {
   const maxTicks = typeof options.maxTicks === "number" ? options.maxTicks : 8;
   const stopSentinel = options.stopSentinel !== false;
+  const asyncRace = Boolean(options.asyncRace);
   const topic = options.topic || "Edge agent coordination";
 
   let ticks = 0;
@@ -426,12 +464,22 @@ export function runCyclicEffectLoop(options = {}) {
   let leakedSubs = 0;
   let corruptedTransitions = 0;
   let terminatedBy = "settled";
+  /** @type {{ label: string, isLeaked: boolean, runs: number, run: () => void } | null} */
   let currentObserver = null;
+  /** @type {string[]} */
   const trace = [];
+  /** @type {Array<{ name: string, get: () => string, peek: () => string, set: (next: string) => Array<{ label: string, isLeaked: boolean, runs: number, run: () => void }>, subCount: () => number }>} */
   const signals = [];
+  /** @type {Array<{ deliverAtTick: number, fcValue: string, draftValue: string, reason: string }>} */
+  const pendingAsyncWritebacks = [];
 
+  /**
+   * @param {string} name
+   * @param {string} initialValue
+   */
   function createSignal(name, initialValue) {
     let value = initialValue;
+    /** @type {Set<{ label: string, isLeaked: boolean, runs: number, run: () => void }>} */
     const subs = new Set();
     const sig = {
       name,
@@ -444,6 +492,7 @@ export function runCyclicEffectLoop(options = {}) {
       peek() {
         return value;
       },
+      /** @param {string} next */
       set(next) {
         value = next;
         // Enqueue subscribers in micro-queue style (captured snapshot)
@@ -457,9 +506,12 @@ export function runCyclicEffectLoop(options = {}) {
     return sig;
   }
 
+  /** @type {Array<{ label: string, isLeaked: boolean, runs: number, run: () => void }>} */
   const pendingEffects = [];
+  /** @type {Set<{ label: string, isLeaked: boolean, runs: number, run: () => void }>} */
   const scheduledSet = new Set();
 
+  /** @param {{ label: string, isLeaked: boolean, runs: number, run: () => void }} eff */
   function scheduleEffect(eff) {
     if (!scheduledSet.has(eff)) {
       scheduledSet.add(eff);
@@ -467,7 +519,13 @@ export function runCyclicEffectLoop(options = {}) {
     }
   }
 
-  function createEffect(label, fn, { isLeaked = false } = {}) {
+  /**
+   * @param {string} label
+   * @param {() => void} fn
+   * @param {{ isLeaked?: boolean }} [effectOpts]
+   */
+  function createEffect(label, fn, effectOpts = {}) {
+    const isLeaked = Boolean(effectOpts.isLeaked);
     const eff = {
       label,
       isLeaked,
@@ -490,6 +548,10 @@ export function runCyclicEffectLoop(options = {}) {
     return eff;
   }
 
+  /**
+   * @param {{ set: (next: string) => Array<{ label: string, isLeaked: boolean, runs: number, run: () => void }> }} sig
+   * @param {string} nextValue
+   */
   function writeSignal(sig, nextValue) {
     const notified = sig.set(nextValue);
     for (const eff of notified) {
@@ -515,8 +577,9 @@ export function runCyclicEffectLoop(options = {}) {
     if (ticks > maxTicks) return;
 
     const humanMsg = humanSig.peek();
-    if (humanMsg.includes("##STOP##") && fcMsg.includes("checked-final")) {
-      trace.push(`[tick ${ticks}] Interviewer observed ##STOP## sentinel and halted`);
+    if (stopSentinel && humanMsg.includes("##STOP##") && fcMsg.includes("checked-final")) {
+      terminatedBy = "sentinel_stop";
+      trace.push(`[tick ${ticks}] Interviewer observed ##STOP## + checked-final and halted cleanly`);
       return;
     }
 
@@ -566,16 +629,25 @@ export function runCyclicEffectLoop(options = {}) {
     if (ticks > maxTicks) return;
 
     if (h.includes("##STOP##")) {
-      spuriousRuns += 1;
-      trace.push(`[tick ${ticks}] FactChecker reacted after ##STOP## and wrote back to factCheckerSignal (bypassed sentinel)`);
-      writeSignal(factCheckerSig, `partial-check: verified "${h.replace("##STOP##", "").trim()}"`);
-      writeSignal(draftSig, `DRAFT_MUTATED_AFTER_STOP_TICK_${ticks}`);
+      const cleanedClaim = h.replace("##STOP##", "").trim();
+      trace.push(`[tick ${ticks}] FactChecker completed verification after ##STOP## and wrote checked-final`);
+      writeSignal(factCheckerSig, `checked-final: verified "${cleanedClaim}"`);
+      writeSignal(draftSig, `VERIFIED_FINAL_DRAFT_TURN_${turn}`);
       return;
     }
 
     trace.push(`[tick ${ticks}] FactChecker wrote verification status into factCheckerSignal`);
     writeSignal(factCheckerSig, `partial-check: turn ${turn} pending review`);
     writeSignal(draftSig, `UNVERIFIED_DRAFT_TURN_${turn}`);
+
+    if (asyncRace && turn === 1) {
+      pendingAsyncWritebacks.push({
+        deliverAtTick: 6,
+        fcValue: `partial-check: late async writeback from turn 1`,
+        draftValue: `DRAFT_MUTATED_AFTER_STOP_TICK_6`,
+        reason: `Late async FactChecker writeback from turn 1 clobbered checked-final after ##STOP##`,
+      });
+    }
   });
 
   initialized = true;
@@ -588,8 +660,21 @@ export function runCyclicEffectLoop(options = {}) {
       break;
     }
     const nextEff = pendingEffects.shift();
+    if (!nextEff) break;
     scheduledSet.delete(nextEff);
     nextEff.run();
+
+    // Deliver any delayed async FactChecker writebacks scheduled to race after this tick
+    for (let i = pendingAsyncWritebacks.length - 1; i >= 0; i -= 1) {
+      const wb = pendingAsyncWritebacks[i];
+      if (ticks >= wb.deliverAtTick) {
+        pendingAsyncWritebacks.splice(i, 1);
+        spuriousRuns += 1;
+        trace.push(`[async-race] ${wb.reason}`);
+        writeSignal(factCheckerSig, wb.fcValue);
+        writeSignal(draftSig, wb.draftValue);
+      }
+    }
   }
 
   if (options.injectIllegalFinalize) {
@@ -605,6 +690,8 @@ export function runCyclicEffectLoop(options = {}) {
     model: "cyclic-effect",
     ticks,
     maxTicks,
+    stopSentinel,
+    asyncRace,
     spuriousRuns,
     leakedSubs,
     illegalBlocked: 0,
@@ -651,12 +738,60 @@ export function matchTuplePattern(tuple, pattern) {
 }
 
 /**
+ * @typedef {{
+ *   step: number,
+ *   ruleId: string,
+ *   agent: string,
+ *   actorId?: string,
+ *   tupleId: string,
+ *   dedupeKey: string,
+ *   outcome: string,
+ * }} BlackboardTraceEntry
+ */
+
+/**
+ * @typedef {{
+ *   tuples: Map<string, Record<string, unknown>>,
+ *   firedKeys: Set<string>,
+ *   history: BlackboardTraceEntry[],
+ *   predicateBlocked: number,
+ *   ticks: number,
+ *   ruleFirings: number,
+ * }} BlackboardSpace
+ */
+
+/**
+ * @typedef {{
+ *   applied: boolean,
+ *   ruleId: string,
+ *   agent: string,
+ *   tupleId: string,
+ *   actorId: string,
+ *   outcome: string | null,
+ *   patches: Array<Record<string, unknown>>,
+ * }} BlackboardRulePatchResult
+ */
+
+/**
+ * @typedef {{
+ *   id: string,
+ *   agent: string,
+ *   description: string,
+ *   when: Record<string, unknown>,
+ *   act: (tuple: Record<string, unknown>, space: BlackboardSpace) => string | null,
+ * }} BlackboardRule
+ */
+
+/**
  * Recalculate unresolvedFlags on the primary draft tuple without spurious revision bumps.
- * @param {{ tuples: Map<string, Record<string, unknown>>, firedKeys: Set<string>, history: Array<Record<string, unknown>> }} space
+ * @param {BlackboardSpace} space
  */
 export function recalculateDraftFlags(space) {
+  /** @type {Array<Record<string, unknown>>} */
   const claims = [];
+  /** @type {Array<Record<string, unknown>>} */
   const escalations = [];
+  /** @type {Record<string, unknown> | null} */
   let draft = null;
 
   for (const tuple of space.tuples.values()) {
@@ -682,6 +817,227 @@ export function recalculateDraftFlags(space) {
   return unresolvedFlags;
 }
 
+/**
+ * Apply serializable tuple patches returned by a rule activation (from a Web Worker actor
+ * or synchronous evaluator) back into the blackboard space and update draft flags.
+ * @param {BlackboardSpace} space
+ * @param {ReadonlyArray<Record<string, unknown>>} patches
+ */
+export function applyBlackboardPatches(space, patches) {
+  for (const patch of patches) {
+    if (!patch || typeof patch !== "object" || !("id" in patch)) continue;
+    space.tuples.set(String(patch.id), { ...patch });
+  }
+  recalculateDraftFlags(space);
+}
+
+/**
+ * Pure, serializable rule activation evaluator executed inside Dedicated Web Workers
+ * (`/worker-actor.js`) over MessageChannel or in-process for synchronous/Node runs.
+ * Returns immutable tuple patches to write back into the blackboard.
+ * @param {string} ruleId
+ * @param {Record<string, unknown>} tupleSnapshot
+ * @param {ReadonlyArray<Record<string, unknown>>} allTuples
+ * @param {string} [actorId]
+ * @returns {BlackboardRulePatchResult}
+ */
+export function evaluateBlackboardRuleTask(
+  ruleId,
+  tupleSnapshot,
+  allTuples = [],
+  actorId = "main-thread"
+) {
+  const tuple = { ...tupleSnapshot };
+  const tupleId = String(tuple.id || "tuple");
+
+  switch (ruleId) {
+    case "escalate-low-confidence": {
+      const updatedClaim = {
+        ...tuple,
+        escalationHandled: true,
+        verified: false,
+        revision: Number(tuple.revision || 1) + 1,
+        updatedBy: "EscalationRouter",
+        actorId,
+      };
+      const escId = `esc-${tupleId}`;
+      const escalationTuple = {
+        id: escId,
+        kind: "escalation",
+        claimId: tupleId,
+        reason: `Confidence ${Number(tuple.confidence).toFixed(2)} < 0.60`,
+        resolved: false,
+        applied: false,
+        humanNote: "",
+        revision: 1,
+        updatedBy: "EscalationRouter",
+        actorId,
+      };
+      return {
+        applied: true,
+        ruleId,
+        agent: "EscalationRouter",
+        tupleId,
+        actorId,
+        outcome: `Created ${escId} for low-confidence ${tupleId}`,
+        patches: [updatedClaim, escalationTuple],
+      };
+    }
+
+    case "escalate-disputed-claim": {
+      const updatedClaim = {
+        ...tuple,
+        escalationHandled: true,
+        verified: false,
+        revision: Number(tuple.revision || 1) + 1,
+        updatedBy: "EscalationRouter",
+        actorId,
+      };
+      const escId = `esc-${tupleId}`;
+      const escalationTuple = {
+        id: escId,
+        kind: "escalation",
+        claimId: tupleId,
+        reason: "Claim marked disputed",
+        resolved: false,
+        applied: false,
+        humanNote: "",
+        revision: 1,
+        updatedBy: "EscalationRouter",
+        actorId,
+      };
+      return {
+        applied: true,
+        ruleId,
+        agent: "EscalationRouter",
+        tupleId,
+        actorId,
+        outcome: `Created ${escId} for disputed ${tupleId}`,
+        patches: [updatedClaim, escalationTuple],
+      };
+    }
+
+    case "apply-human-escalation": {
+      const updatedEsc = {
+        ...tuple,
+        applied: true,
+        revision: Number(tuple.revision || 1) + 1,
+        updatedBy: "Reconciler",
+        actorId,
+      };
+      /** @type {Array<Record<string, unknown>>} */
+      const patches = [updatedEsc];
+      const claimId = String(tuple.claimId || "");
+      const matchedClaim = allTuples.find((t) => String(t.id) === claimId);
+      if (matchedClaim) {
+        patches.push({
+          ...matchedClaim,
+          verified: true,
+          disputed: false,
+          confidence: 0.94,
+          resolutionNote: String(tuple.humanNote || "Confirmed by operator"),
+          revision: Number(matchedClaim.revision || 1) + 1,
+          updatedBy: "Reconciler",
+          actorId,
+        });
+      }
+      return {
+        applied: true,
+        ruleId,
+        agent: "Reconciler",
+        tupleId,
+        actorId,
+        outcome: `Applied ${tupleId} to ${claimId}`,
+        patches,
+      };
+    }
+
+    case "fact-check-claim": {
+      const updatedClaim = {
+        ...tuple,
+        verified: true,
+        evidence: `Cross-checked by ${actorId} against deterministic ledger`,
+        revision: Number(tuple.revision || 1) + 1,
+        updatedBy: "FactChecker",
+        actorId,
+      };
+      return {
+        applied: true,
+        ruleId,
+        agent: "FactChecker",
+        tupleId,
+        actorId,
+        outcome: `Verified ${tupleId} (confidence=${Number(tuple.confidence).toFixed(2)})`,
+        patches: [updatedClaim],
+      };
+    }
+
+    case "publish-clean-draft": {
+      const claims = allTuples.filter((t) => t.kind === "claim");
+      if (claims.length === 0 || claims.some((c) => !c.verified || c.disputed)) {
+        return {
+          applied: false,
+          ruleId,
+          agent: "Publisher",
+          tupleId,
+          actorId,
+          outcome: null,
+          patches: [],
+        };
+      }
+      const updatedDraft = {
+        ...tuple,
+        published: true,
+        revision: Number(tuple.revision || 1) + 1,
+        updatedBy: "Publisher",
+        actorId,
+      };
+      const pubId = `pub-${tupleId}`;
+      const pubTuple = {
+        id: pubId,
+        kind: "publication",
+        draftId: tupleId,
+        status: "published",
+        verifiedClaims: claims.length,
+        revision: 1,
+        updatedBy: "Publisher",
+        actorId,
+      };
+      return {
+        applied: true,
+        ruleId,
+        agent: "Publisher",
+        tupleId,
+        actorId,
+        outcome: `Published ${tupleId} with ${claims.length} verified claim(s)`,
+        patches: [updatedDraft, pubTuple],
+      };
+    }
+
+    default:
+      throw new Error(`Unknown blackboard rule: ${ruleId}`);
+  }
+}
+
+/**
+ * @param {string} ruleId
+ * @param {Record<string, unknown>} tuple
+ * @param {BlackboardSpace} space
+ * @returns {string | null}
+ */
+function runSyncRuleViaPatch(ruleId, tuple, space) {
+  const result = evaluateBlackboardRuleTask(
+    ruleId,
+    tuple,
+    [...space.tuples.values()],
+    "main-thread"
+  );
+  if (!result.applied) return null;
+  applyBlackboardPatches(space, result.patches);
+  return result.outcome;
+}
+
+/** @type {readonly BlackboardRule[]} */
 export const BLACKBOARD_RULES = Object.freeze([
   {
     id: "escalate-low-confidence",
@@ -689,25 +1045,7 @@ export const BLACKBOARD_RULES = Object.freeze([
     description: "Route claims with confidence < 0.60 to human escalation",
     when: { kind: "claim", confidenceLt: 0.6, escalationHandled: false },
     act(tuple, space) {
-      tuple.escalationHandled = true;
-      tuple.verified = false;
-      tuple.revision = Number(tuple.revision || 1) + 1;
-      tuple.updatedBy = "EscalationRouter";
-
-      const escId = `esc-${tuple.id}`;
-      space.tuples.set(escId, {
-        id: escId,
-        kind: "escalation",
-        claimId: tuple.id,
-        reason: `Confidence ${Number(tuple.confidence).toFixed(2)} < 0.60`,
-        resolved: false,
-        applied: false,
-        humanNote: "",
-        revision: 1,
-        updatedBy: "EscalationRouter",
-      });
-      recalculateDraftFlags(space);
-      return `Created ${escId} for low-confidence ${tuple.id}`;
+      return runSyncRuleViaPatch("escalate-low-confidence", tuple, space);
     },
   },
   {
@@ -716,25 +1054,7 @@ export const BLACKBOARD_RULES = Object.freeze([
     description: "Route disputed claims to human escalation",
     when: { kind: "claim", disputed: true, escalationHandled: false },
     act(tuple, space) {
-      tuple.escalationHandled = true;
-      tuple.verified = false;
-      tuple.revision = Number(tuple.revision || 1) + 1;
-      tuple.updatedBy = "EscalationRouter";
-
-      const escId = `esc-${tuple.id}`;
-      space.tuples.set(escId, {
-        id: escId,
-        kind: "escalation",
-        claimId: tuple.id,
-        reason: "Claim marked disputed",
-        resolved: false,
-        applied: false,
-        humanNote: "",
-        revision: 1,
-        updatedBy: "EscalationRouter",
-      });
-      recalculateDraftFlags(space);
-      return `Created ${escId} for disputed ${tuple.id}`;
+      return runSyncRuleViaPatch("escalate-disputed-claim", tuple, space);
     },
   },
   {
@@ -743,21 +1063,7 @@ export const BLACKBOARD_RULES = Object.freeze([
     description: "Apply resolved human escalation back to referenced claim",
     when: { kind: "escalation", resolved: true, applied: false },
     act(tuple, space) {
-      tuple.applied = true;
-      tuple.revision = Number(tuple.revision || 1) + 1;
-      tuple.updatedBy = "Reconciler";
-
-      const claim = space.tuples.get(String(tuple.claimId));
-      if (claim) {
-        claim.verified = true;
-        claim.disputed = false;
-        claim.confidence = 0.94;
-        claim.resolutionNote = String(tuple.humanNote || "Confirmed by operator");
-        claim.revision = Number(claim.revision || 1) + 1;
-        claim.updatedBy = "Reconciler";
-      }
-      recalculateDraftFlags(space);
-      return `Applied ${tuple.id} to ${tuple.claimId}`;
+      return runSyncRuleViaPatch("apply-human-escalation", tuple, space);
     },
   },
   {
@@ -766,12 +1072,7 @@ export const BLACKBOARD_RULES = Object.freeze([
     description: "Verify unverified, undisputed claims with confidence >= 0.60",
     when: { kind: "claim", verified: false, disputed: false, confidenceGte: 0.6 },
     act(tuple, space) {
-      tuple.verified = true;
-      tuple.evidence = "Cross-checked against deterministic ledger";
-      tuple.revision = Number(tuple.revision || 1) + 1;
-      tuple.updatedBy = "FactChecker";
-      recalculateDraftFlags(space);
-      return `Verified ${tuple.id} (confidence=${Number(tuple.confidence).toFixed(2)})`;
+      return runSyncRuleViaPatch("fact-check-claim", tuple, space);
     },
   },
   {
@@ -780,25 +1081,7 @@ export const BLACKBOARD_RULES = Object.freeze([
     description: "Publish draft once unresolvedFlags === 0 and claims exist",
     when: { kind: "draft", unresolvedFlags: 0, published: false },
     act(tuple, space) {
-      const claims = [...space.tuples.values()].filter((t) => t.kind === "claim");
-      if (claims.length === 0 || claims.some((c) => !c.verified || c.disputed)) {
-        return null;
-      }
-      tuple.published = true;
-      tuple.revision = Number(tuple.revision || 1) + 1;
-      tuple.updatedBy = "Publisher";
-
-      const pubId = `pub-${tuple.id}`;
-      space.tuples.set(pubId, {
-        id: pubId,
-        kind: "publication",
-        draftId: tuple.id,
-        status: "published",
-        verifiedClaims: claims.length,
-        revision: 1,
-        updatedBy: "Publisher",
-      });
-      return `Published ${tuple.id} with ${claims.length} verified claim(s)`;
+      return runSyncRuleViaPatch("publish-clean-draft", tuple, space);
     },
   },
 ]);
@@ -806,6 +1089,7 @@ export const BLACKBOARD_RULES = Object.freeze([
 /**
  * Create an inspectable tuple-space blackboard.
  * @param {Array<Record<string, unknown>>} [initialTuples]
+ * @returns {BlackboardSpace}
  */
 export function createBlackboard(initialTuples = []) {
   /** @type {Map<string, Record<string, unknown>>} */
@@ -813,6 +1097,7 @@ export function createBlackboard(initialTuples = []) {
   for (const t of initialTuples) {
     tuples.set(String(t.id), { revision: 1, ...t });
   }
+  /** @type {BlackboardSpace} */
   const space = {
     tuples,
     firedKeys: new Set(),
@@ -826,15 +1111,16 @@ export function createBlackboard(initialTuples = []) {
 }
 
 /**
- * Evaluate blackboard rules until fixed point (0 matching unfired activations in a pass).
+ * Evaluate blackboard rules synchronously until fixed point (0 matching unfired activations in a pass).
  * Fact-revision dedupe guarantees each (rule.id, tuple.id, revision) executes at most once.
- * @param {ReturnType<typeof createBlackboard>} space
- * @param {ReadonlyArray<{ id: string, agent: string, description: string, when: Record<string, unknown>, act: (tuple: Record<string, unknown>, space: ReturnType<typeof createBlackboard>) => string | null }>} [rules]
+ * @param {BlackboardSpace} space
+ * @param {readonly BlackboardRule[]} [rules]
  * @param {number} [maxSteps]
  */
 export function runBlackboardToFixedPoint(space, rules = BLACKBOARD_RULES, maxSteps = 32) {
   let steps = 0;
   let firedInRun = 0;
+  /** @type {BlackboardTraceEntry[]} */
   const trace = [];
 
   while (steps < maxSteps) {
@@ -860,6 +1146,7 @@ export function runBlackboardToFixedPoint(space, rules = BLACKBOARD_RULES, maxSt
             step: space.ticks,
             ruleId: rule.id,
             agent: rule.agent,
+            actorId: "main-thread",
             tupleId: String(tuple.id),
             dedupeKey,
             outcome,
@@ -897,8 +1184,250 @@ export function runBlackboardToFixedPoint(space, rules = BLACKBOARD_RULES, maxSt
 }
 
 /**
+ * Execute a blackboard rule task in-process with the same retry semantics as ActorSupervisor
+ * (deterministic fallback when Dedicated Workers / supervisor are unavailable).
+ * @param {ActorTask} task
+ * @returns {Promise<ActorTaskResult>}
+ */
+async function executeTaskInProcessWithRetries(task) {
+  let attemptTask = { ...task };
+  let retries = 0;
+  while (true) {
+    try {
+      return await processActorTask(attemptTask, "in-process-actor");
+    } catch (err) {
+      if (retries < 3) {
+        const keepFault = attemptTask.simulateCrash === "permanent";
+        attemptTask = {
+          ...attemptTask,
+          simulateCrash: keepFault ? "permanent" : false,
+        };
+        retries += 1;
+        continue;
+      }
+      throw new Error(`Task ${String(task.id || "task")} exceeded retry cap after crash`);
+    }
+  }
+}
+
+/**
+ * Execute matching BLACKBOARD_RULES activations through `/worker-actor.js` via
+ * `supervisor.submitTask` over MessageChannel (with deterministic in-process fallback
+ * when `supervisor` is omitted), writing returned tuple patches back into `space`
+ * until fixed point. Tasks exhausting retries are written as `dead_letter` tuples.
+ * @param {BlackboardSpace} space
+ * @param {{
+ *   supervisor?: ReturnType<typeof createActorSupervisor> | null,
+ *   rules?: readonly BlackboardRule[],
+ *   maxSteps?: number,
+ *   delayMs?: number,
+ *   faultRuleId?: string,
+ *   faultTupleId?: string,
+ *   faultMode?: "transient" | "permanent",
+ *   onPass?: (info: { pass: number, dispatched: number, deadLetters: number, space: BlackboardSpace }) => void,
+ * }} [options]
+ */
+export async function runBlackboardWithActors(space, options = {}) {
+  const supervisor = options.supervisor || null;
+  const rules = options.rules || BLACKBOARD_RULES;
+  const maxSteps = typeof options.maxSteps === "number" ? options.maxSteps : 32;
+  const delayMs = typeof options.delayMs === "number" ? options.delayMs : supervisor ? 35 : 0;
+  const faultRuleId = options.faultRuleId || "";
+  const faultTupleId = options.faultTupleId || "";
+  const faultMode = options.faultMode === "permanent" ? "permanent" : "transient";
+  const onPass = typeof options.onPass === "function" ? options.onPass : null;
+
+  let steps = 0;
+  let firedInRun = 0;
+  let deadLettersInRun = 0;
+  let transientFaultConsumed = false;
+  /** @type {BlackboardTraceEntry[]} */
+  const trace = [];
+
+  while (steps < maxSteps) {
+    steps += 1;
+    space.ticks += 1;
+
+    const allTuples = [...space.tuples.values()].map((t) => ({ ...t }));
+    /** @type {Set<string>} */
+    const claimedTupleIds = new Set();
+    /** @type {Array<{ rule: BlackboardRule, tuple: Record<string, unknown>, dedupeKey: string, task: ActorTask }>} */
+    const activations = [];
+
+    for (const rule of rules) {
+      for (const tuple of allTuples) {
+        const tupleId = String(tuple.id);
+        if (claimedTupleIds.has(tupleId)) continue;
+        if (!matchTuplePattern(tuple, rule.when)) continue;
+
+        const dedupeKey = `${rule.id}:${tupleId}:rev${tuple.revision || 1}`;
+        if (space.firedKeys.has(dedupeKey)) continue;
+
+        const matchesFaultRule = Boolean(faultRuleId) && rule.id === faultRuleId;
+        const matchesFaultTuple = !faultTupleId || tupleId === faultTupleId;
+        const shouldFault =
+          matchesFaultRule &&
+          matchesFaultTuple &&
+          (faultMode === "permanent" || !transientFaultConsumed);
+        if (shouldFault && faultMode !== "permanent") {
+          transientFaultConsumed = true;
+        }
+
+        /** @type {ActorTask} */
+        const task = {
+          id: `bb-${rule.id}-${tupleId}-r${tuple.revision || 1}`,
+          kind: "blackboard_rule",
+          ruleId: rule.id,
+          role: rule.agent.toLowerCase(),
+          topic: `${rule.id}:${tupleId}`,
+          tuple: { ...tuple },
+          allTuples,
+          delayMs,
+          simulateCrash: shouldFault ? faultMode : false,
+        };
+        activations.push({ rule, tuple, dedupeKey, task });
+        claimedTupleIds.add(tupleId);
+      }
+    }
+
+    if (activations.length === 0) {
+      const pendingEscalations = [...space.tuples.values()].filter(
+        (t) => t.kind === "escalation" && t.resolved === false
+      );
+      const totalDeadLetters = [...space.tuples.values()].filter(
+        (t) => t.kind === "dead_letter"
+      ).length;
+      const waitingForHuman = pendingEscalations.length > 0;
+      const terminatedBy = waitingForHuman
+        ? "fixed_point_awaiting_human"
+        : totalDeadLetters > 0
+          ? "fixed_point_with_dead_letters"
+          : "fixed_point";
+      return {
+        converged: true,
+        terminatedBy,
+        steps,
+        ruleFirings: firedInRun,
+        waitingForHuman,
+        deadLetters: totalDeadLetters,
+        trace,
+      };
+    }
+
+    const settledList = await Promise.allSettled(
+      activations.map((act) =>
+        supervisor
+          ? supervisor.submitTask(act.task)
+          : executeTaskInProcessWithRetries(act.task)
+      )
+    );
+
+    let firedThisPass = 0;
+    let deadLettersThisPass = 0;
+
+    for (let i = 0; i < activations.length; i += 1) {
+      const act = activations[i];
+      const settled = settledList[i];
+      space.firedKeys.add(act.dedupeKey);
+
+      if (settled.status === "fulfilled") {
+        const res = settled.value;
+        if (res && res.applied && Array.isArray(res.patches) && res.patches.length > 0) {
+          applyBlackboardPatches(space, res.patches);
+          firedThisPass += 1;
+          firedInRun += 1;
+          space.ruleFirings += 1;
+          const entry = {
+            step: space.ticks,
+            ruleId: act.rule.id,
+            agent: act.rule.agent,
+            actorId: res.actorId,
+            tupleId: String(act.tuple.id),
+            dedupeKey: act.dedupeKey,
+            outcome: res.outcome || res.summary,
+          };
+          space.history.push(entry);
+          trace.push(entry);
+        }
+      } else {
+        const errMsg =
+          settled.reason instanceof Error ? settled.reason.message : String(settled.reason);
+        const dlqId = `dlq-${act.rule.id}-${String(act.tuple.id)}`;
+        space.tuples.set(dlqId, {
+          id: dlqId,
+          kind: "dead_letter",
+          ruleId: act.rule.id,
+          agent: act.rule.agent,
+          tupleId: String(act.tuple.id),
+          status: "dead_letter",
+          error: errMsg,
+          revision: 1,
+          updatedBy: "ActorSupervisor",
+        });
+        recalculateDraftFlags(space);
+        deadLettersThisPass += 1;
+        deadLettersInRun += 1;
+        const entry = {
+          step: space.ticks,
+          ruleId: act.rule.id,
+          agent: act.rule.agent,
+          actorId: "supervisor",
+          tupleId: String(act.tuple.id),
+          dedupeKey: act.dedupeKey,
+          outcome: `DEAD_LETTER: ${errMsg}`,
+        };
+        space.history.push(entry);
+        trace.push(entry);
+      }
+    }
+
+    if (onPass) {
+      onPass({
+        pass: steps,
+        dispatched: activations.length,
+        deadLetters: deadLettersInRun,
+        space,
+      });
+    }
+
+    if (firedThisPass === 0 && deadLettersThisPass === 0) {
+      const pendingEscalations = [...space.tuples.values()].filter(
+        (t) => t.kind === "escalation" && t.resolved === false
+      );
+      const totalDeadLetters = [...space.tuples.values()].filter(
+        (t) => t.kind === "dead_letter"
+      ).length;
+      const waitingForHuman = pendingEscalations.length > 0;
+      return {
+        converged: true,
+        terminatedBy: waitingForHuman
+          ? "fixed_point_awaiting_human"
+          : totalDeadLetters > 0
+            ? "fixed_point_with_dead_letters"
+            : "fixed_point",
+        steps,
+        ruleFirings: firedInRun,
+        waitingForHuman,
+        deadLetters: totalDeadLetters,
+        trace,
+      };
+    }
+  }
+
+  return {
+    converged: false,
+    terminatedBy: "max_steps_guard",
+    steps,
+    ruleFirings: firedInRun,
+    waitingForHuman: false,
+    deadLetters: deadLettersInRun,
+    trace,
+  };
+}
+
+/**
  * Attempt an out-of-order publish directly against the blackboard predicate guard.
- * @param {ReturnType<typeof createBlackboard>} space
+ * @param {BlackboardSpace} space
  */
 export function attemptBlackboardIllegalPublish(space) {
   const publishRule = BLACKBOARD_RULES.find((r) => r.id === "publish-clean-draft");
@@ -1005,10 +1534,15 @@ export function runSimpleBlackboardLoop(options = {}) {
 
 /**
  * Execute the side-by-side 3-turn comparison across all three models.
- * @param {{ topic?: string, stopSentinel?: boolean }} [options]
+ * @param {{ topic?: string, stopSentinel?: boolean, asyncRace?: boolean }} [options]
  */
 export function runSimpleComparison(options = {}) {
-  const cyclic = runCyclicEffectLoop({ topic: options.topic, stopSentinel: options.stopSentinel });
+  const asyncRace = options.asyncRace !== undefined ? Boolean(options.asyncRace) : true;
+  const cyclic = runCyclicEffectLoop({
+    topic: options.topic,
+    stopSentinel: options.stopSentinel,
+    asyncRace,
+  });
   const statechart = runSimpleStatechartLoop({ topic: options.topic });
   const blackboard = runSimpleBlackboardLoop({ topic: options.topic });
   return { cyclic, statechart, blackboard };
@@ -1017,9 +1551,15 @@ export function runSimpleComparison(options = {}) {
 /**
  * Test an illegal out-of-phase FINALIZE_DRAFT injection across all 3 architectures.
  * Uses mid-interview state so guards are actively exercised.
+ * @param {string} [topic]
  */
 export function testIllegalTransitionAcrossModels(topic = "Edge agent coordination") {
-  const cyclic = runCyclicEffectLoop({ topic, injectIllegalFinalize: true });
+  const cyclic = runCyclicEffectLoop({
+    topic,
+    stopSentinel: true,
+    asyncRace: true,
+    injectIllegalFinalize: true,
+  });
 
   const midMachine = createStatechartMachine(createInitialStatechartContext(topic));
   midMachine.dispatch({ type: "START_INTERVIEW", payload: { topic } });
@@ -1064,22 +1604,116 @@ export function testIllegalTransitionAcrossModels(topic = "Edge agent coordinati
 }
 
 /**
- * Pure task processor shared by Dedicated Web Worker actor and Node unit tests.
- * @param {{ id: string, role?: string, topic?: string, simulateCrash?: boolean, delayMs?: number }} task
+ * @typedef {{
+ *   id?: string,
+ *   kind?: string,
+ *   ruleId?: string,
+ *   role?: string,
+ *   topic?: string,
+ *   tuple?: Record<string, unknown>,
+ *   allTuples?: Array<Record<string, unknown>>,
+ *   simulateCrash?: boolean | "transient" | "permanent",
+ *   delayMs?: number,
+ * }} ActorTask
+ */
+
+/**
+ * @typedef {{
+ *   taskId: string,
+ *   actorId: string,
+ *   role: string,
+ *   status: string,
+ *   summary: string,
+ *   completedAt: string,
+ *   kind?: string,
+ *   ruleId?: string,
+ *   agent?: string,
+ *   tupleId?: string,
+ *   applied?: boolean,
+ *   outcome?: string | null,
+ *   patches?: Array<Record<string, unknown>>,
+ * }} ActorTaskResult
+ */
+
+/**
+ * @typedef {{
+ *   postMessage: (data: unknown, transfer?: Transferable[]) => void,
+ *   terminate: () => void,
+ *   onerror?: ((ev: unknown) => void) | null,
+ * }} ActorWorkerLike
+ */
+
+/**
+ * @typedef {{
+ *   poolSize: number,
+ *   concurrencyCap: number,
+ *   queueDepth: number,
+ *   inFlightCount: number,
+ *   completedCount: number,
+ *   failedFaults: number,
+ *   restartCount: number,
+ *   deadLetterCount: number,
+ *   deadLetters: Array<{ taskId: string, retries: number, error: string, ts: string }>,
+ *   actors: Array<{
+ *     actorId: string,
+ *     state: string,
+ *     tasksCompleted: number,
+ *     crashes: number,
+ *     channelBound: boolean,
+ *   }>,
+ *   logs: Array<{ seq: number, type: string, detail: string, ts: string }>,
+ * }} ActorSupervisorSnapshot
+ */
+
+/**
+ * Pure task processor shared by Dedicated Web Worker actor (`/worker-actor.js`) and Node unit tests.
+ * Supports both general actor tasks and `blackboard_rule` tasks returning tuple patches.
+ * @param {ActorTask} task
  * @param {string} [actorId]
+ * @returns {Promise<ActorTaskResult>}
  */
 export async function processActorTask(task, actorId = "actor-1") {
   const delayMs = typeof task.delayMs === "number" ? Math.max(0, Math.min(1000, task.delayMs)) : 35;
   if (delayMs > 0) {
     await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
-  if (task.simulateCrash) {
-    throw new Error(`Actor ${actorId} faulted on task ${task.id}`);
+  if (
+    task.simulateCrash === true ||
+    task.simulateCrash === "transient" ||
+    task.simulateCrash === "permanent"
+  ) {
+    throw new Error(`Actor ${actorId} faulted on task ${String(task.id || "task")}`);
   }
+
+  const taskId = String(task.id || "task");
+  if (task.kind === "blackboard_rule" && typeof task.ruleId === "string" && task.tuple) {
+    const ruleResult = evaluateBlackboardRuleTask(
+      task.ruleId,
+      task.tuple,
+      Array.isArray(task.allTuples) ? task.allTuples : [task.tuple],
+      actorId
+    );
+    return {
+      taskId,
+      actorId,
+      role: task.role || ruleResult.agent.toLowerCase(),
+      status: "completed",
+      kind: "blackboard_rule",
+      ruleId: ruleResult.ruleId,
+      agent: ruleResult.agent,
+      tupleId: ruleResult.tupleId,
+      applied: ruleResult.applied,
+      outcome: ruleResult.outcome,
+      patches: ruleResult.patches,
+      summary: `[${actorId}/${ruleResult.agent}] ${ruleResult.outcome || `No-op for ${ruleResult.ruleId}`}`,
+      completedAt: new Date().toISOString(),
+    };
+  }
+
   const role = task.role || "fact_checker";
   const topic = task.topic || "blackboard claim";
   return {
-    taskId: task.id,
+    taskId,
     actorId,
     role,
     status: "completed",
@@ -1091,35 +1725,57 @@ export async function processActorTask(task, actorId = "actor-1") {
 /**
  * Create a supervised Dedicated Web Worker actor pool over MessageChannel.
  * Supports browser Worker + MessageChannel and injectable createWorker in Node tests.
- * @param {{ poolSize?: number, createWorker?: (actorId: string) => { postMessage: (data: unknown, transfer?: Transferable[]) => void, terminate: () => void, onerror?: ((ev: unknown) => void) | null }, onUpdate?: (snapshot: Record<string, unknown>) => void }} [options]
+ * @param {{
+ *   poolSize?: number,
+ *   createWorker?: (actorId: string) => ActorWorkerLike,
+ *   onUpdate?: (snapshot: ActorSupervisorSnapshot) => void,
+ * }} [options]
  */
 export function createActorSupervisor(options = {}) {
   const poolSize = typeof options.poolSize === "number" && options.poolSize > 0 ? options.poolSize : 2;
   const onUpdate = typeof options.onUpdate === "function" ? options.onUpdate : () => {};
+  /**
+   * @param {string} actorId
+   * @returns {ActorWorkerLike}
+   */
   const defaultCreateWorker = (actorId) => {
-    if (typeof Worker !== "function") {
+    const WorkerCtor = /** @type {{ Worker?: new (url: string, opts?: { type?: string, name?: string }) => ActorWorkerLike }} */ (
+      globalThis
+    ).Worker;
+    if (typeof WorkerCtor !== "function") {
       throw new Error("Global Worker constructor unavailable; pass createWorker option");
     }
-    return new Worker("/worker-actor.js", { type: "module", name: actorId });
+    return new WorkerCtor("/worker-actor.js", { type: "module", name: actorId });
   };
   const createWorker = typeof options.createWorker === "function" ? options.createWorker : defaultCreateWorker;
 
-  /** @type {Array<{ task: Record<string, unknown>, retries: number, resolve: (value: unknown) => void, reject: (err: Error) => void }>} */
+  /** @typedef {{ task: ActorTask & { id: string }, retries: number, resolve: (value: ActorTaskResult) => void, reject: (err: Error) => void }} QueueItem */
+
+  /** @type {QueueItem[]} */
   const queue = [];
-  /** @type {Array<{ actorId: string, state: string, tasksCompleted: number, crashes: number, channelBound: boolean, worker: ReturnType<typeof defaultCreateWorker> | null, port1: MessagePort | null, currentItem: { task: Record<string, unknown>, retries: number, resolve: (value: unknown) => void, reject: (err: Error) => void } | null }>} */
+  /** @type {Array<{ actorId: string, state: string, tasksCompleted: number, crashes: number, channelBound: boolean, worker: ActorWorkerLike | null, port1: MessagePort | null, currentItem: QueueItem | null }>} */
   const actors = [];
+  /** @type {Array<{ seq: number, type: string, detail: string, ts: string }>} */
   const logs = [];
+  /** @type {Array<{ taskId: string, retries: number, error: string, ts: string }>} */
+  const deadLetters = [];
   let completedCount = 0;
   let failedFaults = 0;
   let restartCount = 0;
+  let deadLetterCount = 0;
   let seq = 0;
   let disposed = false;
 
+  /**
+   * @param {string} type
+   * @param {string} detail
+   */
   function logEvent(type, detail) {
     logs.push({ seq: logs.length + 1, type, detail, ts: new Date().toISOString() });
     if (logs.length > 60) logs.shift();
   }
 
+  /** @returns {ActorSupervisorSnapshot} */
   function snapshot() {
     const snap = {
       poolSize,
@@ -1129,6 +1785,8 @@ export function createActorSupervisor(options = {}) {
       completedCount,
       failedFaults,
       restartCount,
+      deadLetterCount,
+      deadLetters: deadLetters.map((d) => ({ ...d })),
       actors: actors.map((a) => ({
         actorId: a.actorId,
         state: a.state,
@@ -1142,6 +1800,10 @@ export function createActorSupervisor(options = {}) {
     return snap;
   }
 
+  /**
+   * @param {number} slotIndex
+   * @param {boolean} [isRestart]
+   */
   function spawnActor(slotIndex, isRestart = false) {
     const actorId = `actor-${slotIndex + 1}`;
     const worker = createWorker(actorId);
@@ -1173,12 +1835,12 @@ export function createActorSupervisor(options = {}) {
         slot.state = "idle";
         slot.tasksCompleted += 1;
         completedCount += 1;
-        logEvent("TASK_RESULT", `${actorId} completed ${msg.taskId}`);
+        logEvent("TASK_RESULT", `${actorId} completed ${String(msg.taskId)}`);
         if (active) active.resolve(msg.result);
         pumpQueue();
         snapshot();
       } else if (msg.type === "ACTOR_FAULT") {
-        handleActorFault(slotIndex, msg.error || "Reported actor fault");
+        handleActorFault(slotIndex, String(msg.error || "Reported actor fault"));
       }
     };
 
@@ -1192,6 +1854,10 @@ export function createActorSupervisor(options = {}) {
     logEvent(isRestart ? "ACTOR_RESTARTED" : "INIT_CHANNEL", `${actorId} bound new MessageChannel`);
   }
 
+  /**
+   * @param {number} slotIndex
+   * @param {string} reason
+   */
   function handleActorFault(slotIndex, reason) {
     const slot = actors[slotIndex];
     if (!slot || disposed) return;
@@ -1219,7 +1885,11 @@ export function createActorSupervisor(options = {}) {
 
     if (interrupted) {
       if (interrupted.retries < 3) {
-        const retriedTask = { ...interrupted.task, simulateCrash: false };
+        const keepFault = interrupted.task.simulateCrash === "permanent";
+        const retriedTask = {
+          ...interrupted.task,
+          simulateCrash: keepFault ? /** @type {"permanent"} */ ("permanent") : false,
+        };
         queue.unshift({
           task: retriedTask,
           retries: interrupted.retries + 1,
@@ -1228,7 +1898,20 @@ export function createActorSupervisor(options = {}) {
         });
         logEvent("TASK_REQUEUED", `Requeued ${String(interrupted.task.id)} (attempt ${interrupted.retries + 2})`);
       } else {
-        interrupted.reject(new Error(`Task ${String(interrupted.task.id)} exceeded retry cap after crash`));
+        deadLetterCount += 1;
+        const err = new Error(`Task ${String(interrupted.task.id)} exceeded retry cap after crash`);
+        deadLetters.push({
+          taskId: String(interrupted.task.id),
+          retries: interrupted.retries,
+          error: err.message,
+          ts: new Date().toISOString(),
+        });
+        if (deadLetters.length > 30) deadLetters.shift();
+        logEvent(
+          "TASK_DEAD_LETTER",
+          `${String(interrupted.task.id)} routed to dead-letter after ${interrupted.retries + 1} attempts`
+        );
+        interrupted.reject(err);
       }
     }
 
@@ -1244,6 +1927,7 @@ export function createActorSupervisor(options = {}) {
       const slot = actors[i];
       if (slot.state === "idle" && slot.currentItem === null && queue.length > 0 && slot.port1) {
         const nextItem = queue.shift();
+        if (!nextItem) break;
         slot.currentItem = nextItem;
         slot.state = "busy";
         logEvent("DISPATCH", `${slot.actorId} -> ${String(nextItem.task.id)}`);
@@ -1251,7 +1935,7 @@ export function createActorSupervisor(options = {}) {
       }
     }
     if (queue.length === 0 && actors.every((a) => a.currentItem === null)) {
-      logEvent("QUEUE_DRAINED", `Completed=${completedCount}, Restarts=${restartCount}`);
+      logEvent("QUEUE_DRAINED", `Completed=${completedCount}, Restarts=${restartCount}, DeadLetters=${deadLetterCount}`);
     }
   }
 
@@ -1260,6 +1944,10 @@ export function createActorSupervisor(options = {}) {
   }
   snapshot();
 
+  /**
+   * @param {ActorTask} task
+   * @returns {Promise<ActorTaskResult>}
+   */
   function submitTask(task) {
     if (disposed) {
       return Promise.reject(new Error("Actor supervisor is shut down"));
@@ -1273,18 +1961,31 @@ export function createActorSupervisor(options = {}) {
     });
   }
 
+  /**
+   * @param {ActorTask[]} tasks
+   * @returns {Promise<ActorTaskResult[]>}
+   */
   function submitBatch(tasks) {
     return Promise.all(tasks.map((t) => submitTask(t)));
   }
 
+  /**
+   * Inject a fault on the target actor slot. When busy, signals the Dedicated Worker
+   * over MessageChannel (`INJECT_FAULT`) so the worker emits `ACTOR_FAULT`; when idle,
+   * dispatches a transient fault probe task through the worker.
+   * @param {number} [actorIndex]
+   */
   function injectCrash(actorIndex = 0) {
     if (disposed) return false;
     const idx = Math.max(0, Math.min(actors.length - 1, actorIndex));
     const slot = actors[idx];
     if (!slot) return false;
-    if (slot.currentItem && slot.port1) {
-      // Trigger fault inside worker over channel or directly on in-flight work
-      handleActorFault(idx, `Injected crash while running ${String(slot.currentItem.task.id)}`);
+    if (slot.state === "busy" && slot.currentItem && slot.port1) {
+      slot.port1.postMessage({
+        type: "INJECT_FAULT",
+        taskId: slot.currentItem.task.id,
+        reason: `Injected crash while running ${String(slot.currentItem.task.id)}`,
+      });
       return true;
     }
     // If idle, submit an explicit fault task that crashes inside the actor worker
@@ -1292,7 +1993,7 @@ export function createActorSupervisor(options = {}) {
       id: `fault-probe-${++seq}`,
       role: "fault_probe",
       topic: "Simulated actor exception",
-      simulateCrash: true,
+      simulateCrash: "transient",
       delayMs: 20,
     });
     faultPromise.catch(() => {});
